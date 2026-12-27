@@ -8,7 +8,8 @@
 <body>
 <script nonce="{{ nonce }}">
   // Keep the tag away from the editor, outbound links and download paths.
-  if (window.parent !== window && !location.hash && !document.referrer) {
+  if (window.parent !== window && !location.hash && !document.referrer &&
+      window.parent.Tracking?.canMeasure?.()) {
     const id = {{ tracking_id | tojson }};
     const maps = new Set({{ maps | tojson }});
     const outcomes = new Set(["requested", "success", "validation", "preparation",
@@ -43,7 +44,15 @@
         });
       }
     };
-    window.stopMeasurement = () => { window["ga-disable-" + id] = true; };
+    window.stopMeasurement = () => {
+      window["ga-disable-" + id] = true;
+      // Removing an iframe can flush a batch that was queued before opt-out.
+      // Cut off the frame's network access before its pagehide handlers run.
+      const policy = document.createElement("meta");
+      policy.httpEquiv = "Content-Security-Policy";
+      policy.content = "default-src 'none'";
+      document.head.appendChild(policy);
+    };
     const tag = document.createElement("script");
     tag.async = true;
     tag.src = "https://www.googletagmanager.com/gtag/js?id=" + id;

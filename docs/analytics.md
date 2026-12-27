@@ -64,8 +64,16 @@ Compare the site's [Content Security Policy](https://developers.google.com/tag-p
 
 Run the [GA4 review](../tools/ga4_review.py) from the repository root with the [local Python, Playwright and frontend dependencies](../tools/study/README.md#reproduce-the-demonstration) and curl. Set `CHROMIUM_PATH` if using an existing Chromium executable. Rebuild the frontend after any Vue changes.
 
+Start with the [offline browser tests](../tools/test_tracking.py). A simulated tag tries to send queued events by beacon and fetch as its frame closes. The tests cover withdrawal during a failed save, a late acceptance response, browsers without local storage or BroadcastChannel, and a consented preview.
+
 ```sh
 npm run build:js
+PYTHONPATH=internal python -m pytest -q tools/test_tracking.py
+```
+
+Then test the actual tag with collection intercepted.
+
+```sh
 python tools/ga4_review.py fetch
 python tools/ga4_review.py check
 python tools/ga4_review.py check --regional
@@ -74,9 +82,17 @@ python tools/ga4_review.py check --regional
 1. Only `fetch` accesses the public site and Google. It downloads the homepage, response policies, tracking code and tag scripts to the ignored file `.scratch/ga4-public.json` without executing them. It can identify a single GA4 destination in the legacy script. If necessary, supply the verified stream ID in `CARTOGRAM_GA_TRACKING_ID`. Refresh the snapshot after any site or Google configuration change.
 2. Both checks use fresh Chromium profiles. The browser sees the site address, while [Playwright handles requests locally](https://playwright.dev/python/docs/network). The Flask app uses in-memory SQLite, test map identifiers, sample geometry and synthetic CSV values. Map generation and external responses are simulated. The Google script runs from the saved copy. Collection attempts receive local responses. Service workers are blocked and a closed proxy and disabled DNS prevent direct fallback.
 3. Run `check` with the captured policy first. Even if it reports failures, run `check --regional` separately. The second test verifies that the Nginx template's default matches the capture and simulates its regional header for successful analytics frames only. Both checks retain the Flask policy, and the legacy homepage keeps its original header. Neither command changes any deployment or Google setting.
-4. The legacy homepage comparison is informational. Findings for the proposed build produce a nonzero exit status. Check the event counts and names, consent transitions, cookies, policy violations and any synthetic markers in URLs, headers or batched request bodies. Compare immediate navigation to the preview against a result with a warning that leaves the editor open. Repeat withdrawal with a pending event and after the batch has settled. A blocked request cannot establish that its contents are safe.
+4. The legacy homepage comparison is informational. Findings for the proposed build produce a nonzero exit status. Check the event counts and names, consent transitions, cookies, policy violations and any synthetic markers in URLs, headers or batched request bodies. Compare immediate navigation to the preview against a result with a warning that leaves the editor open. Test withdrawal with a queued page view, after delivery to the local handler and with the consent response held open during a second tab's reload. A blocked request cannot establish that its contents are safe.
 
 These checks inspect browser attempts. They cannot establish delivery or processing by Google. Resolve unexpected events and lost measurements before deployment. Keep any final Realtime verification separate.
+
+#### What happens to queued events
+
+**Opt Out** stops measurement in the current tab before saving the choice. Other open tabs receive the change through BroadcastChannel or a storage event. Where available, local storage holds an opt-out expiry (`go-cart:analytics-off`) for up to one year, so a reload during a slow or failed save also stays silent. The expiry can only block measurement. Accepting again requires a successful save, and the server still checks the HttpOnly preference cookie before it serves the tag.
+
+The [analytics frame](../internal/templates/analytics.html) sets Google's [disable flag](https://developers.google.com/tag-platform/security/guides/privacy) and adds a restrictive Content Security Policy before closing. This prevents a queued batch from leaving when the frame closes. Requests already sent cannot be recalled. The server response clears Analytics cookies. Retry a failed save on the cookie page. If the browser blocks both communication methods, other tabs cannot receive an immediate update. Without local storage, new pages depend on the saved cookie.
+
+**Automatic preview** closes the frame while consent is still active, giving the tag a chance to send the request and outcome together before the editor navigates away. This adds no timer to the preview. A tag that has not finished loading can still miss the events.
 
 #### Manual checks on an isolated staging site
 
@@ -88,7 +104,7 @@ Use a clean browser profile with the network log preserved through navigation. I
 | Opt Out, then return | No measurement. The site remembers the preference |
 | Accept on the banner or cookie page | One tag load and one explicit page view. No backlog of earlier actions |
 | Return after accepting | One configured tag on each measured page, with the preference already applied |
-| Change to Opt Out with another tab open | Measurement stops, Analytics cookies clear and the other tab receives the change where BroadcastChannel is supported |
+| Change to Opt Out with another tab open | Both frames close before the save completes. No queued hits leave during withdrawal. Analytics cookies clear on a successful response |
 | Accept again | One new tag and page view, with advertising storage and personalization denied |
 | Load an embed | Retention refreshes without an Analytics tag |
 

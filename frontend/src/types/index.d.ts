@@ -28,6 +28,7 @@ declare global {
     Tracking?: {
       download: (extension: 'svg' | 'json' | 'csv') => void
       generation: (map: string, outcome: string) => void
+      beforePreview: () => void
     }
     CARTOGRAM_CONFIG: CartogramConfig
   }

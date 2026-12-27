@@ -368,7 +368,16 @@ def exercise(browser, snapshot, client):
     frame = 'iframe[title="Analytics"]'
     totals = (0, 0)
 
-    def verify(label, categories=(), *, downloads=(), outcomes=(), silent=False, wait=6200):
+    def verify(
+        label,
+        categories=(),
+        *,
+        downloads=(),
+        outcomes=(),
+        silent=False,
+        wait=6200,
+        pending_view=False,
+    ):
         nonlocal totals
         # Include the tag's deferred batch and late duplicates, even if a hit came immediately.
         page.wait_for_timeout(wait)
@@ -410,7 +419,10 @@ def exercise(browser, snapshot, client):
                     "automatic scroll" if name == "scroll" else "unexpected event",
                 )
         require(requests.count("tag") == len(categories), "tag count")
-        require(sorted(views) == sorted(categories), "page views")
+        # A quick withdrawal can cancel the one queued view. A duplicate,
+        # incorrect category or any attempt during withdrawal is still a failure.
+        if views or not pending_view:
+            require(sorted(views) == sorted(categories), "page views")
         require(formats == list(downloads), "download formats")
         require(stages == list(outcomes), "generation outcomes")
         if silent:
@@ -425,7 +437,8 @@ def exercise(browser, snapshot, client):
     page.evaluate("Tracking.download('svg')")
     verify("No choice", silent=True)
     assert not cookies(ctx)
-    page.get_by_role("button", name="Opt Out", exact=True).click()
+    with page.expect_response("**/api/v1/consent"):
+        page.get_by_role("button", name="Opt Out", exact=True).click()
     expect(page.locator("#cookie-consent")).to_be_hidden()
     page.reload()
     expect(page.locator("#cookie-consent")).to_have_count(0)
@@ -446,16 +459,34 @@ def exercise(browser, snapshot, client):
         consent[k] == "denied" for k in ("ad_storage", "ad_user_data", "ad_personalization")
     )
 
-    # Withdraw once after the batch is sent, and once with a batch still pending.
-    for timing, delay in [("Settled", 6200), ("Quick", 650)]:
+    # Test the normal save, a pending view and a deliberately stalled save.
+    for timing, delay in [("Settled", 6200), ("Quick", 650), ("Delayed save", 100)]:
         other = ctx.new_page()
         visit(other, "/")
-        verify(timing + " second tab", ["home"], wait=delay)
+        other.wait_for_function("""() => {
+            const frame = document.querySelector('iframe[title="Analytics"]');
+            return frame?.contentWindow.dataLayer?.some(
+                args => args[0] === 'event' && args[1] === 'page_view'
+            );
+        }""")
+        verify(timing + " second tab", ["home"], wait=delay, pending_view=timing != "Settled")
         assert all(tab.evaluate("scrollY === 0") for tab in (page, other))
-        page.get_by_role("button", name="Opt Out", exact=True).click()
-        expect(page.locator("#cookie-status")).to_contain_text("opted out")
+        pending = []
+        if timing == "Delayed save":
+            page.route("**/api/v1/consent", pending.append, times=1)
+        with page.expect_request("**/api/v1/consent"):
+            page.get_by_role("button", name="Opt Out", exact=True).click()
         for tab in (page, other):
             expect(tab.locator(frame)).to_have_count(0)
+        if timing == "Delayed save":
+            assert len(pending) == 1
+            # The server still sees track. A new document must also stay off.
+            other.reload()
+            expect(other.locator(frame)).to_have_count(0)
+            verify("Withdrawal before the response", silent=True, wait=1200)
+            capture.local(pending.pop(), "/api/v1/consent")
+        expect(page.get_by_role("button", name="Accept", exact=True)).to_be_enabled()
+        expect(page.locator("#cookie-status")).to_contain_text("opted out")
         verify(timing + " opt-out transition", silent=True, wait=500)
         for tab in (page, other):
             tab.evaluate("Tracking.download('json')")

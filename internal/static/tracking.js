@@ -4,26 +4,55 @@
   const status = document.getElementById("cookie-status");
   const buttons = document.querySelectorAll("[data-consent]");
   const banner = document.getElementById("cookie-consent");
-  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("tracking") : null;
+  const optOutKey = "go-cart:analytics-off";
+  let channel;
+  try {
+    if (typeof BroadcastChannel === "function") channel = new BroadcastChannel("tracking");
+  } catch { /* The browser may restrict cross-tab messaging. */ }
+  let withdrawals = 0;
   let frame;
 
-  function stop() {
-    if (!frame) return;
-    frame.contentDocument?.defaultView?.stopMeasurement?.();
-    frame.remove();
+  // Only a veto. The server still requires a valid HttpOnly cookie to serve the tag.
+  // Cover new tabs and restores even if saving the preference fails or takes time.
+  function optOutExpiry() {
+    try {
+      const expiry = localStorage.getItem(optOutKey);
+      if (expiry === null) return null;
+      if (Number(expiry) > Date.now()) return expiry;
+      localStorage.removeItem(optOutKey);
+    } catch { /* Storage may be unavailable. */ }
+    return null;
+  }
+
+  function canMeasure() {
+    return preference === "track" && !optOutExpiry();
+  }
+
+  function activeFrame() {
+    return canMeasure() ? frame?.contentDocument?.defaultView : null;
+  }
+
+  function closeFrame({ finish = false } = {}) {
+    const previous = frame;
     frame = null;
+    if (!previous) return;
+    // On a consented redirect, let the tag finish its batch in the frame's
+    // pagehide handler. During withdrawal the network must be blocked first.
+    if (!finish || !canMeasure()) previous.contentDocument?.defaultView?.stopMeasurement?.();
+    previous.remove();
   }
 
   function apply(choice) {
-    preference = choice;
+    if (choice === "do_not_track") withdrawals++;
+    preference = optOutExpiry() ? "do_not_track" : choice;
     if (status) {
-      status.textContent = choice === "track" ? "You have accepted analytics cookies."
-        : choice === "do_not_track" ? "You have opted out of analytics."
+      status.textContent = preference === "track" ? "You have accepted analytics cookies."
+        : preference === "do_not_track" ? "You have opted out of analytics."
         : "You have not chosen yet. Analytics is off.";
     }
-    if (choice !== "demand_consent" && banner) banner.hidden = true;
-    if (choice !== "track" || !page) {
-      stop();
+    if (preference !== "demand_consent" && banner) banner.hidden = true;
+    if (preference !== "track" || !page) {
+      closeFrame();
       return;
     }
     if (!frame) {
@@ -38,24 +67,41 @@
 
   // No queue of actions taken before consent.
   window.Tracking = {
-    download: (extension) => frame?.contentDocument?.defaultView?.recordDownload?.(extension),
-    generation: (map, outcome) => frame?.contentDocument?.defaultView?.recordMap?.(map, outcome)
+    canMeasure,
+    download: (extension) => activeFrame()?.recordDownload?.(extension),
+    generation: (map, outcome) => activeFrame()?.recordMap?.(map, outcome),
+    beforePreview: () => closeFrame({ finish: true })
   };
 
   async function save(choice) {
     buttons.forEach(button => button.disabled = true);
-    if (choice === "no") stop();
+    const revision = withdrawals;
+    const previousExpiry = optOutExpiry();
+    if (choice === "no") {
+      try {
+        localStorage.setItem(optOutKey, String(Date.now() + 365 * 86400000));
+      } catch { /* BroadcastChannel and the preference cookie still work. */ }
+      apply("do_not_track");
+      channel?.postMessage("do_not_track");
+    }
     try {
       const result = await fetch("/api/v1/consent", {
         method: "POST",
+        keepalive: true,
         body: new URLSearchParams({ consent: choice })
       });
       if (!result.ok) throw Error();
-      const saved = choice === "yes" ? "track" : "do_not_track";
-      apply(saved);
-      channel?.postMessage(saved);
+      // Check storage too, in case the other tab's message hasn't arrived yet.
+      if (choice === "yes" && revision === withdrawals && previousExpiry === optOutExpiry()) {
+        try { localStorage.removeItem(optOutKey); } catch { /* Storage unavailable. */ }
+        apply("track");
+        channel?.postMessage("track");
+      }
     } catch {
-      if (status) status.textContent = "We couldn’t save your preference. Please try again.";
+      if (banner) banner.hidden = false;
+      if (status) status.textContent = choice === "no"
+        ? "Analytics stopped. We couldn’t save your opt-out on the server. Please try again."
+        : "We couldn’t save your preference. Please try again.";
     } finally {
       buttons.forEach(button => button.disabled = false);
     }
@@ -63,8 +109,11 @@
 
   buttons.forEach(button => button.addEventListener("click", () => save(button.dataset.consent)));
   channel?.addEventListener("message", event => apply(event.data));
+  window.addEventListener("storage", event => {
+    if (event.key === optOutKey && event.newValue !== null) apply("do_not_track");
+  });
   window.addEventListener("pagehide", event => {
-    if (event.persisted) stop();
+    if (event.persisted) closeFrame();
   });
   window.addEventListener("pageshow", event => {
     if (event.persisted) apply(preference);

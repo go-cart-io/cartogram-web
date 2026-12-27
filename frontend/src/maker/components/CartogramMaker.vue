@@ -261,6 +261,7 @@ async function doGenerate() {
         resolve(response)
         disableLeaveConfirmOnce()
         if (!response.warnings || response.warnings.length === 0) {
+          window.Tracking?.beforePreview?.()
           window.location.href = '/view/key/' + response.mapDBKey + '/preview'
         } else {
           state.warnings = response.warnings
