@@ -4,6 +4,7 @@ import shutil
 
 import handlers
 import settings
+from carto.retention import RETENTION
 from database import db
 from flask import Blueprint, Response, redirect, render_template
 from utils import file_utils
@@ -15,25 +16,31 @@ maintenance_bp = Blueprint("maintenance", __name__)
 def cleanup():
     # Delete records in the database and files that the accessed date is older than 1 year
     num_records = 0
-    year_ago = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=366)
+    year_ago = datetime.datetime.now(datetime.UTC) - RETENTION
     if settings.USE_DATABASE:
         try:
             from models import CartogramEntry
 
-            records = CartogramEntry.query.filter(
-                getattr(CartogramEntry, "date_accessed") < year_ago
-            ).all()
-            num_records = len(records)
+            records = (
+                CartogramEntry.query.filter(CartogramEntry.date_accessed < year_ago)
+                .with_for_update()
+                .all()
+            )
+            root = file_utils.get_safepath("static/userdata")
             for record in records:
-                folder_path = f"static/userdata/{record.string_key}"
+                folder_path = file_utils.get_safepath(root, record.string_key)
+                if os.path.dirname(folder_path) != root:
+                    continue
                 if os.path.exists(folder_path):
                     shutil.rmtree(folder_path)
                 db.session.delete(record)
+                num_records += 1
 
             db.session.commit()
 
         except Exception:
             db.session.rollback()
+            return "Cartogram cleanup failed", 500
 
     # Delete files in folder tmp that the created date is older than 1 days
     num_files = 0
@@ -78,6 +85,7 @@ def map_old(map_name, mode):
 @maintenance_bp.route("/cart/<key>", methods=["GET"])
 @maintenance_bp.route("/embed/cart/<key>", methods=["GET"])
 def cartogram_old(key):
-    return render_template(
-        "404_code_expired.html", title="Outdated share/embed code"
-    ), 404
+    return (
+        render_template("404_code_expired.html", title="Outdated share/embed code"),
+        404,
+    )

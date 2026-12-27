@@ -376,9 +376,9 @@ async function doGenerate() {
       <div id="step4" class="accordion-collapse collapse show p-2">
         <div class="p-2">
           <p class="bg-warning-subtle p-1 rounded">
-            <span class="badge text-bg-warning">Important</span> Your data will be deleted from our
-            server within 2 days unless you share and access a non-preview link. Please back up your
-            original data.
+            <span class="badge text-bg-warning">Important</span> We delete preview-only maps after
+            1–2 days. Clicking Share, opening a shared link or loading an embedded map keeps the map
+            and its data for about a year from that action. Keep a backup of your original data.
           </p>
           <button
             id="generateBtn"
