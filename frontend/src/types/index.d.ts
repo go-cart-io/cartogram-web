@@ -24,7 +24,10 @@ interface CartogramConfig {
 
 declare global {
   interface Window {
-    gtag: (...args: any[]) => void
+    Tracking?: {
+      download: (extension: 'svg' | 'json' | 'csv') => void
+      generation: (map: string, outcome: string) => void
+    }
     CARTOGRAM_CONFIG: CartogramConfig
   }
 }

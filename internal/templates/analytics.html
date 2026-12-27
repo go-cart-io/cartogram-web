@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>go-cart.io | {{ page }}</title>
+</head>
+<body>
+<script nonce="{{ nonce }}">
+  // Keep the tag away from the editor, outbound links and download paths.
+  if (window.parent !== window && !location.hash && !document.referrer) {
+    const id = {{ tracking_id | tojson }};
+    const maps = new Set({{ maps | tojson }});
+    const outcomes = new Set(["requested", "success", "validation", "preparation",
+      "generation", "storage", "rate_limit", "network", "timeout", "request"]);
+    window.dataLayer = [];
+    function gtag() { window.dataLayer.push(arguments); }
+    gtag("consent", "default", {
+      analytics_storage: "granted", ad_storage: "denied",
+      ad_user_data: "denied", ad_personalization: "denied"
+    });
+    gtag("js", new Date());
+    gtag("config", id, {
+      page_location: "https://go-cart.io/{{ page }}",
+      page_title: "go-cart.io | {{ page }}",
+      page_referrer: "",
+      cookie_domain: "none",
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+      send_page_view: false
+    });
+    gtag("event", "page_view");
+    window.recordDownload = (ext) => {
+      if (["svg", "json", "csv"].includes(ext)) {
+        gtag("event", "file_download", { file_extension: ext });
+      }
+    };
+    window.recordMap = (map, outcome) => {
+      if (outcomes.has(outcome)) {
+        gtag("event", "map_generation", {
+          map_type: maps.has(map) ? map : "custom",
+          outcome
+        });
+      }
+    };
+    window.stopMeasurement = () => { window["ga-disable-" + id] = true; };
+    const tag = document.createElement("script");
+    tag.async = true;
+    tag.src = "https://www.googletagmanager.com/gtag/js?id=" + id;
+    document.head.appendChild(tag);
+  }
+</script>
+</body>
+</html>

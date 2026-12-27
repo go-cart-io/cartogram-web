@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -12,6 +13,7 @@ from web import create_app
 @pytest.fixture
 def local(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "USE_DATABASE", True)
+    monkeypatch.setattr(settings, "CARTOGRAM_GA_TRACKING_ID", "G-TEST123456")
     monkeypatch.setattr(
         file_utils, "get_safepath", lambda *parts: str(tmp_path.joinpath(*parts))
     )
@@ -65,6 +67,7 @@ def test_insert_failure_keeps_map_in_temporary_storage(
     monkeypatch.setattr(db.session, "flush", reject_insert)
     result = save_map()
     assert result.status_code == 400
+    assert result.headers["X-Generation-Stage"] == "storage"
     assert not accessed(app, "demo")
     assert not (tmp_path / "static/userdata/demo").exists()
     assert (tmp_path / "tmp/demo/data.csv").is_file()
@@ -126,3 +129,84 @@ def test_preview_share_view_and_embed(local, monkeypatch, tmp_path):
     for key in ("share", "view", "embed"):
         assert accessed(app, key) >= before
         assert (tmp_path / "static/userdata" / key).exists()
+
+
+def test_consent_gate_and_sanitized_page(local, monkeypatch):
+    app, client = local
+    url = "/analytics/shared"
+    add(app, "PrivateKey", timedelta())
+    monkeypatch.setattr(parser, "parse_storage", lambda *args: ({}, [], False))
+    html = client.get(
+        "/view/key/PrivateKey?by=PrivateVariable", follow_redirects=True
+    ).text
+    assert 'data-page="shared"' in html and "Private Title" in html
+    assert "googletagmanager" not in html and 'id="cookie-consent"' in html
+    assert client.get(url).status_code == 404
+    assert client.post("/api/v1/consent", data={"consent": "yes"}).status_code == 200
+    assert 'data-preference="track"' in client.get("/create").text
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.cache_control.no_store
+    assert response.headers["Referrer-Policy"] == "no-referrer"
+    assert 'gtag("config", id' in response.text and "G-TEST123456" in response.text
+    assert "Private" not in response.text and "file_name" not in response.text
+    assert client.get(url + "?by=PrivateVariable").status_code == 404
+    assert client.get("/analytics/PrivateKey").status_code == 404
+    client.set_cookie("_ga_TEST123456", "old")
+    assert client.post("/api/v1/consent", data={"consent": "no"}).status_code == 200
+    assert client.get_cookie("_ga_TEST123456") is None
+    assert client.get(url).status_code == 404
+    assert 'data-preference="do_not_track"' in client.get("/cookies").text
+    client.post("/api/v1/consent", data={"consent": "yes"})
+    assert client.get(url).status_code == 200
+    for invalid in ("", "UA-123456", "G-ab'c"):
+        monkeypatch.setattr(settings, "CARTOGRAM_GA_TRACKING_ID", invalid)
+        assert client.get(url).status_code == 404
+
+
+def test_regional_csp_only_on_consented_frame(local):
+    _, client = local
+    sources = {"https://*.google-analytics.com", "https://*.analytics.google.com"}
+    frame = "/analytics/home"
+    for choice in (None, "do_not_track", "track"):
+        if choice:
+            client.set_cookie("tracking", choice)
+        for path in ("/", "/cookies", "/create", frame + "?bad=1", "/analytics/unknown"):
+            header = client.get(path).headers.get("Content-Security-Policy", "")
+            assert all(source not in header for source in sources)
+        response = client.get(frame)
+        if choice != "track":
+            assert response.status_code == 404
+            assert "Content-Security-Policy" not in response.headers
+            continue
+
+        assert response.status_code == 200
+        header = response.headers["Content-Security-Policy"]
+        assert header.startswith("default-src 'none';")  # Nginx frame guard
+        csp = response.content_security_policy
+        assert csp.frame_ancestors == "'self'"
+        assert set(csp.img_src.split()) == sources
+        assert set(csp.connect_src.split()) == sources | {
+            "https://analytics.google.com",
+            "https://www.googletagmanager.com",
+        }
+        assert header.count("*") == 4
+        nonce = re.search(r'<script nonce="([a-zA-Z0-9_-]+)">', response.text)[1]
+        assert set(csp.script_src.split()) == {
+            f"'nonce-{nonce}'",
+            "https://www.googletagmanager.com",
+        }
+        assert nonce not in client.get(frame).text
+
+
+def test_rate_limit_preserves_response_code(local, monkeypatch):
+    from werkzeug.exceptions import TooManyRequests
+
+    def limited(data):
+        raise TooManyRequests("Private details")
+
+    _, client = local
+    monkeypatch.setattr(parser, "parse_project", limited)
+    result = client.post("/api/v1/cartogram", json={})
+    assert result.status_code == 429
+    assert "Private" not in result.text

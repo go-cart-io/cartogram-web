@@ -6,7 +6,7 @@ import { reactive, ref, onMounted } from 'vue'
 import * as config from '@/common/lib/config'
 import * as datatable from '../lib/datatable'
 import * as util from '../lib/util'
-import HTTP from '../lib/http'
+import HTTP, { RequestError } from '../lib/http'
 import { disableLeaveConfirmOnce, useLeaveConfirm } from '../composables/useLeaveConfirm'
 
 import CFormGeojson from './CFormGeojson.vue'
@@ -228,10 +228,12 @@ async function doGenerate() {
       500
     )
 
+    window.Tracking?.generation(state.handler, 'requested')
     HTTP.post('/api/v1/cartogram', req_body, {
       'Content-type': 'application/json'
     }).then(
       function (response: any) {
+        window.Tracking?.generation(state.handler, 'success')
         state.progressPercentage = 100
         window.clearInterval(progressUpdater)
         resolve(response)
@@ -244,6 +246,8 @@ async function doGenerate() {
         }
       },
       function (error: any) {
+        const cause = error instanceof RequestError ? error.causeCode : 'request'
+        window.Tracking?.generation(state.handler, cause)
         state.progressPercentage = 100
         window.clearInterval(progressUpdater)
         reject(error)

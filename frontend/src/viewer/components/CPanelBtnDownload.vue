@@ -73,21 +73,11 @@ function downloadSVG() {
   a.click()
   document.body.removeChild(a)
 
-  if (typeof window.gtag !== 'undefined') {
-    window.gtag('event', 'file_download', {
-      file_name: geolink.value.replace('json', 'svg').replace('_simplified', ''),
-      file_extension: 'svg'
-    })
-  }
+  trackDownload('svg')
 }
 
-function downloadJson() {
-  if (typeof window.gtag !== 'undefined') {
-    window.gtag('event', 'file_download', {
-      file_name: geolink.value,
-      file_extension: 'json'
-    })
-  }
+function trackDownload(extension: 'svg' | 'json' | 'csv') {
+  window.Tracking?.download(extension)
 }
 </script>
 
@@ -125,12 +115,18 @@ function downloadJson() {
             <a v-on:click="downloadSVG" class="btn btn-lg btn-primary mx-3">SVG</a>
             <a
               v-bind:href="geolink"
-              v-on:click="downloadJson"
+              v-on:click="trackDownload('json')"
               download
               class="btn btn-lg btn-primary"
               >GeoJSON</a
             >
-            <a v-bind:href="csvlink" download class="btn btn-lg btn-primary mx-3">CSV</a>
+            <a
+              v-bind:href="csvlink"
+              v-on:click="trackDownload('csv')"
+              download
+              class="btn btn-lg btn-primary mx-3"
+              >CSV</a
+            >
           </p>
           <p class="lead text-center">License</p>
           <p class="text-center">

@@ -22,4 +22,5 @@ def cookies():
     )
 
 
+main_bp.add_url_rule("/analytics/<page>", view_func=tracking.frame)
 main_bp.add_url_rule("/contact", methods=["GET", "POST"], view_func=contact.contact)

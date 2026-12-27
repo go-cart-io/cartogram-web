@@ -1,84 +1,73 @@
-/**
- * HTTP contains some helper methods for making AJAX requests
- */
-class TrackingHTTP {
-  /**
-   * Performs an HTTP POST request and returns a promise with the JSON value of the response
-   * @param {string} url The URL of the POST request
-   * @param {any} form_data The body or form data of the POST request
-   * @param {Object} headers The headers of the POST request
-   * @param {number} timeout The timeout, in seconds, of the GET request
-   * @returns {Promise<Object|string>} A promise to the HTTP response
-   */
-  static post(url, form_data, headers = {}, timeout = 15000) {
-    return new Promise(function (resolve, reject) {
-      var xhttp = new XMLHttpRequest();
+(() => {
+  const { page } = document.currentScript.dataset;
+  let preference = document.currentScript.dataset.preference;
+  const status = document.getElementById("cookie-status");
+  const buttons = document.querySelectorAll("[data-consent]");
+  const banner = document.getElementById("cookie-consent");
+  const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("tracking") : null;
+  let frame;
 
-      xhttp.onreadystatechange = function () {
-        if (this.readyState == 4) {
-          if (this.status == 200) {
-            try {
-              resolve(JSON.parse(this.responseText));
-            } catch (e) {
-              console.log(e);
-              console.log(this.responseText);
-              reject(Error("Unable to parse output."));
-            }
-          } else {
-            console.log(url);
-            reject(Error("Unable to fetch data from the server."));
-          }
-        }
-      };
+  function stop() {
+    if (!frame) return;
+    frame.contentDocument?.defaultView?.stopMeasurement?.();
+    frame.remove();
+    frame = null;
+  }
 
-      xhttp.ontimeout = function (e) {
-        reject(Error("The request has timed out."));
-      };
+  function apply(choice) {
+    preference = choice;
+    if (status) {
+      status.textContent = choice === "track" ? "You have accepted analytics cookies."
+        : choice === "do_not_track" ? "You have opted out of analytics."
+        : "You have not chosen yet. Analytics is off.";
+    }
+    if (choice !== "demand_consent" && banner) banner.hidden = true;
+    if (choice !== "track" || !page) {
+      stop();
+      return;
+    }
+    if (!frame) {
+      frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.title = "Analytics";
+      frame.referrerPolicy = "no-referrer";
+      frame.src = "/analytics/" + page;
+      document.body.appendChild(frame);
+    }
+  }
 
-      xhttp.open("POST", url, true);
-      xhttp.timeout = timeout;
+  // No queue of actions taken before consent.
+  window.Tracking = {
+    download: (extension) => frame?.contentDocument?.defaultView?.recordDownload?.(extension),
+    generation: (map, outcome) => frame?.contentDocument?.defaultView?.recordMap?.(map, outcome)
+  };
 
-      Object.keys(headers).forEach(function (key, index) {
-        xhttp.setRequestHeader(key, headers[key]);
+  async function save(choice) {
+    buttons.forEach(button => button.disabled = true);
+    if (choice === "no") stop();
+    try {
+      const result = await fetch("/api/v1/consent", {
+        method: "POST",
+        body: new URLSearchParams({ consent: choice })
       });
-
-      xhttp.send(form_data);
-    });
-  }
-}
-
-class Tracking {
-  /**
-   * Enable Google Analytics storage
-   */
-  static beginTracking() {
-      gtag("consent", "update", {
-        "analytics_storage": "granted"        	  
-      });
+      if (!result.ok) throw Error();
+      const saved = choice === "yes" ? "track" : "do_not_track";
+      apply(saved);
+      channel?.postMessage(saved);
+    } catch {
+      if (status) status.textContent = "We couldn’t save your preference. Please try again.";
+    } finally {
+      buttons.forEach(button => button.disabled = false);
+    }
   }
 
-  static consentToTracking() {
-    const form = new FormData();
-    form.append("consent", "yes");
-
-    TrackingHTTP.post("/api/v1/consent", form).then(
-      (response) => {
-        document.getElementById("cookie-consent").style.display = "none";
-        Tracking.beginTracking();
-      },
-      (err) => console.log(err)
-    );
-  }
-
-  static optOutOfTracking() {
-    const form = new FormData();
-    form.append("consent", "no");
-
-    TrackingHTTP.post("/api/v1/consent", form).then(
-      (response) => {
-        document.getElementById("cookie-consent").style.display = "none";
-      },
-      (err) => console.log(err)
-    );
-  }
-}
+  buttons.forEach(button => button.addEventListener("click", () => save(button.dataset.consent)));
+  channel?.addEventListener("message", event => apply(event.data));
+  window.addEventListener("pagehide", event => {
+    if (event.persisted) stop();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) apply(preference);
+  });
+  apply(preference);
+})();

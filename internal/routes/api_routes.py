@@ -10,7 +10,7 @@ from carto.progress import CartoProgress
 from carto.storage import CartoStorage
 from database import db
 from errors import CartoError
-from flask import Blueprint, Response, current_app, request
+from flask import Blueprint, Response, current_app, g, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from models import CartogramEntry
@@ -28,10 +28,23 @@ limiter = Limiter(
 )
 
 
+@api_bp.after_request
+def generation_status(response):
+    # A finite set of failure stages for reporting. Never forward the error text.
+    if response.status_code >= 400 and hasattr(g, "generation_stage"):
+        response.headers["X-Generation-Stage"] = g.generation_stage
+    return response
+
+
 # Handle CustomError specifically
 @api_bp.errorhandler(CartoError)
 def handle_carto_error(error):
     return error.response(logger=current_app.logger)
+
+
+@api_bp.errorhandler(429)
+def handle_rate_limit(error):
+    return {"error": "Too many requests. Please try again later."}, 429
 
 
 # Handle other exceptions
@@ -47,7 +60,10 @@ def handle_general_error(error):
     )
 
 
-api_bp.add_url_rule("/api/v1/consent", methods=["POST"], view_func=tracking.consent)
+# A generation quota must never prevent opting out.
+api_bp.add_url_rule(
+    "/api/v1/consent", methods=["POST"], view_func=limiter.exempt(tracking.consent)
+)
 api_bp.add_url_rule(
     "/api/v1/gencaptcha", methods=["GET"], view_func=custom_captcha.gencaptcha
 )
@@ -140,6 +156,7 @@ def share_cartogram():
 @api_bp.route("/api/v1/cartogram", methods=["POST"])
 @limiter.limit(cartogram_rate_limit)
 def cartogram_gen():
+    g.generation_stage = "validation"
     data = request.get_json()
     handler_name, string_key, vis_types, datacsv, edit_from = parser.parse_project(data)
     clean_by = data.get("geojsonRegionCol", "Region")
@@ -147,10 +164,12 @@ def cartogram_gen():
     current_app.logger.info(f"Generating cartogram for {string_key}")
 
     # Keep the inputs in temporary storage until generation succeeds.
+    g.generation_stage = "preparation"
     storage = CartoStorage(string_key)
     storage.save_tmp("data.csv", datacsv)
     gen_file = storage.standardize_tmp_input(handler_name, edit_from)
 
+    g.generation_stage = "generation"
     warning_msgs = project.generate(
         datacsv,
         vis_types,
@@ -162,6 +181,7 @@ def cartogram_gen():
 
     current_app.logger.info(f"Finish cartogram generation for {string_key}")
 
+    g.generation_stage = "storage"
     try:
         if "persist" in data:
             if settings.USE_DATABASE:
