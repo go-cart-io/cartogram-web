@@ -26,6 +26,7 @@
 
 <script>
 	window.CARTOGRAM_CONFIG = {
+		{% if config.STUDY_DEMO_DAYS %}studyDays: {{ config.STUDY_DEMO_DAYS | tojson }},{% endif %}
 		maps: JSON.parse('{{ maps | default({}) | tojson | safe }}'),
 		maxCartogram: parseInt("{{ count_limit }}")
 	};

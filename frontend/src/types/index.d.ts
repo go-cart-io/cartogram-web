@@ -1,6 +1,7 @@
 export {}
 
 interface CartogramConfig {
+  studyDays?: number
   mode?: string
   maps: CMapHandlers
   mapName?: string

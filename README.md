@@ -58,6 +58,10 @@ Available versions correspond to [Docker Hub tags](https://hub.docker.com/r/goca
 
 > **Note:** Reverting only changes which image is running on the server. It does not alter git history or tags. To release new changes, push conventional commits and run the build workflow as usual.
 
+## Storage, analytics and synthetic testing
+
+See the [map retention and GA4 checklist](docs/analytics.md) for deployment checks and reporting limits. The [local suitability study demo](tools/study/README.md) runs scripted interactions and produces a private CSV export with blinded assessment materials. Research recording is disabled in the public application.
+
 ## Contributing
 
 We welcome and encourage contributions! For details on setting up a development environment and contribution guidelines, please visit our [Developer Guide](https://guides.go-cart.io/#/developers).

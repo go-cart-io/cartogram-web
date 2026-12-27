@@ -16,6 +16,8 @@ from carto.tprs import fit_gam_gamma_log
 _Z_CRIT = 1.6448536269514729  # scipy.stats.norm.ppf(0.95)
 _K_GRID = [4, 6, 8]
 _N_MIN = 10
+CHECKER_VERSION = "gamma-tprs-1"
+DEFAULT_DELTA = 0.2
 
 
 def check_extensivity(
@@ -23,7 +25,8 @@ def check_extensivity(
     value_col,
     population_col,
     area_col="area_km2",
-    delta=0.2,
+    delta=DEFAULT_DELTA,
+    diagnostics=None,
 ):
     """
     Test whether a variable satisfies area-extensivity using a GAM.
@@ -57,6 +60,8 @@ def check_extensivity(
         mask = mask & np.isfinite(vals) & (vals > 0)
 
     clean = df.loc[mask].copy()
+    if diagnostics is not None:
+        diagnostics["usable"] = len(clean)
 
     if len(clean) == 0:
         return _abstain("all_observations_missing")
@@ -76,6 +81,7 @@ def check_extensivity(
 
     # ── Fit GAM for each k ─────────────────────────────────
     results = []
+    failed = []
     for k_val in _K_GRID:
         try:
             with warnings.catch_warnings():
@@ -83,6 +89,7 @@ def check_extensivity(
                 fit = fit_gam_gamma_log(X_linear, z, y, k_val)
 
             if not fit["converged"]:
+                failed.append([k_val, "not_converged"])
                 continue
 
             gamma_hat = float(fit["linear_coef"][0])
@@ -98,9 +105,14 @@ def check_extensivity(
                         "gamma_max": gamma_max,
                     }
                 )
+            else:
+                failed.append([k_val, "non_finite"])
         except Exception:
+            failed.append([k_val, "exception"])
             continue
 
+    if diagnostics is not None:
+        diagnostics["failed_fits"] = failed
     if not results:
         return {
             "extensivity_violated": None,
@@ -112,6 +124,8 @@ def check_extensivity(
 
     # ── Headline: max gamma_max across k values ────────────
     best = max(results, key=lambda r: r["gamma_max"])
+    if diagnostics is not None:
+        diagnostics["k"] = best["k"]
     threshold = 1.0 - delta
 
     return {
@@ -123,7 +137,7 @@ def check_extensivity(
     }
 
 
-def check_extensivity_csv(csv_string, columns, delta=0.2):
+def check_extensivity_csv(csv_string, columns, delta=DEFAULT_DELTA, report=None):
     """
     Check extensivity for multiple columns in a CSV string.
 
@@ -135,6 +149,8 @@ def check_extensivity_csv(csv_string, columns, delta=0.2):
         Column names to check (typically those selected as cartogram/area).
     delta : float
         Threshold parameter: flag if gamma_max < 1 - delta.
+    report : optional dict
+        Local demonstration only. Include reasons omitted from the public response.
 
     Returns
     -------
@@ -144,29 +160,35 @@ def check_extensivity_csv(csv_string, columns, delta=0.2):
     """
     df = pd.read_csv(pd.io.common.StringIO(csv_string))
 
-    # Auto-detect area column
     area_col = _find_area_col(df)
-    if area_col is None:
-        return {}
-
-    # Auto-detect population column
     pop_col = _find_population_col(df)
-    if pop_col is None:
-        return {}
 
     results = {}
     for col in columns:
-        if col not in df.columns:
-            continue
-        # Skip checking the population or area column itself
-        if col == pop_col or col == area_col:
-            continue
-        result = check_extensivity(
-            df, col, pop_col, area_col=area_col, delta=delta
-        )
-        if result["reason_code"].startswith("abstain:"):
-            continue
-        results[col] = result
+        details = {"threshold": 1.0 - delta, "usable": 0}
+        if col in (pop_col, area_col):
+            details.update(outcome="not_screened", reason_code="predictor")
+        elif col not in df.columns or area_col is None or pop_col is None:
+            missing = (
+                "value"
+                if col not in df.columns
+                else ("area" if area_col is None else "population")
+            )
+            details.update(outcome="unable", reason_code="missing_" + missing)
+        else:
+            result = check_extensivity(
+                df, col, pop_col, area_col=area_col, delta=delta, diagnostics=details
+            )
+            details.update(result)
+            if result["reason_code"].startswith("abstain:"):
+                details["outcome"] = "unable"
+            else:
+                results[col] = result
+                details["outcome"] = (
+                    "failed" if result["reason_code"] == "fit_failed" else "completed"
+                )
+        if report is not None:
+            report[col] = details
 
     return results
 
@@ -182,14 +204,17 @@ def _find_area_col(df):
 
 
 def _find_population_col(df):
-    """Find a population column in the DataFrame."""
-    for col in df.columns:
-        col_lower = col.lower()
-        if "population" in col_lower or col_lower in (
-            "pop_gpw", "pop_ghsl", "pop_wp", "pop",
-        ):
-            return col
-    return None
+    """Keep the original first-match rule even if several columns qualify."""
+    return next(iter(population_columns(df.columns)), None)
+
+
+def population_columns(columns):
+    return [
+        col
+        for col in columns
+        if "population" in col.lower()
+        or col.lower() in ("pop_gpw", "pop_ghsl", "pop_wp", "pop")
+    ]
 
 
 def _abstain(reason):

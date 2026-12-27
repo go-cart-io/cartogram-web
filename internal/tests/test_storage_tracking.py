@@ -199,6 +199,25 @@ def test_regional_csp_only_on_consented_frame(local):
         assert nonce not in client.get(frame).text
 
 
+@pytest.mark.parametrize("preference", [None, "track", "do_not_track"])
+def test_public_app_has_no_study(local, preference):
+    app, client = local
+    if preference:
+        client.set_cookie("tracking", preference)
+    assert "studyDays" not in client.get("/create").text
+    assert client.post("/study/enrol", json={"participate": True}).status_code == 404
+    check = client.post(
+        "/api/v1/cartogram/check-extensivity",
+        json={
+            "study": {"code": "forged"},
+            "csv": "Region,Value\nA,3",
+            "columns": ["Value"],
+        },
+    )
+    assert check.json == {}
+    assert "study" not in app.extensions
+
+
 def test_rate_limit_preserves_response_code(local, monkeypatch):
     from werkzeug.exceptions import TooManyRequests
 

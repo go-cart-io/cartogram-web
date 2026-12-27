@@ -134,7 +134,7 @@ def cartogram_check_extensivity():
     datacsv = data["csv"] if "csv" in data else format_utils.get_csv(data)
     columns = data.get("columns", [])
 
-    results = check_extensivity_csv(datacsv, columns)
+    results = check_extensivity_csv(datacsv, columns, report=g.get("screening_report"))
 
     return Response(
         json.dumps(results),

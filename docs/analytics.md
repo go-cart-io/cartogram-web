@@ -62,7 +62,7 @@ Compare the site's [Content Security Policy](https://developers.google.com/tag-p
 
 #### Repeat the controlled browser test
 
-Run the [GA4 review](../tools/ga4_review.py) from the repository root with the local Python, Playwright and frontend dependencies and curl. Set `CHROMIUM_PATH` if using an existing Chromium executable. Rebuild the frontend after any Vue changes.
+Run the [GA4 review](../tools/ga4_review.py) from the repository root with the [local Python, Playwright and frontend dependencies](../tools/study/README.md#reproduce-the-demonstration) and curl. Set `CHROMIUM_PATH` if using an existing Chromium executable. Rebuild the frontend after any Vue changes.
 
 ```sh
 npm run build:js
