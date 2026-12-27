@@ -54,11 +54,11 @@
     "prettier": "^3.4.2",
     "sass": "1.77.6",
     "typescript": "^5.7.3",
-    "vite": "^6.4.1",
+    "vite": "^6.4.6",
     "vite-bundle-analyzer": "^1.2.1",
     "vite-plugin-cdn-import": "^1.0.1",
     "vite-plugin-vue-devtools": "^7.7.1",
-    "vitest": "^3.2.3",
+    "vitest": "^4.1.12",
     "vue-tsc": "^2.2.0"
   },
   "overrides": {
