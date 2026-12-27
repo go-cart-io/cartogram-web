@@ -44,6 +44,30 @@
         });
       }
     };
+    window.finishMeasurement = (done) => {
+      // During a real preview redirect, notify the tag while this document is
+      // still attached. Chromium can cancel requests started during removal.
+      const finish = () => {
+        if (!window.parent.Tracking?.canMeasure?.()) return done();
+        const start = performance.now();
+        let settle;
+        const observer = new PerformanceObserver(list => {
+          if (list.getEntries().some(e => e.startTime >= start && e.name.includes("/g/collect?"))) {
+            // A batch can use more than one request. Closing on the first
+            // response can cancel a second beacon completing just after it.
+            clearTimeout(settle);
+            settle = setTimeout(() => {
+              observer.disconnect();
+              done();
+            }, 25);
+          }
+        });
+        observer.observe({ entryTypes: ["resource"] });
+        window.dispatchEvent(new PageTransitionEvent("pagehide"));
+      };
+      if (document.readyState === "complete") finish();
+      else window.addEventListener("load", finish, { once: true });
+    };
     window.stopMeasurement = () => {
       window["ga-disable-" + id] = true;
       // Removing an iframe can flush a batch that was queued before opt-out.

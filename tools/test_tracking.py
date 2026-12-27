@@ -19,6 +19,9 @@ TAG = """
     const owner = window.parent;
     addEventListener("pagehide", () => {
         owner.closedFrames = (owner.closedFrames || 0) + 1;
+        if (!window['ga-disable-G-TEST123456']) {
+            owner.flushedWhileAttached = !!window.frameElement?.isConnected;
+        }
         const url = "https://www.google-analytics.com/g/collect?tid=G-TEST123456&npa=1";
         navigator.sendBeacon(url + "&en=beacon");
         fetch(url + "&en=fetch", {keepalive: true}).catch(() => {});
@@ -67,9 +70,14 @@ def choose(page, name):
     page.get_by_role("button", name=name, exact=True).click()
 
 
-def test_preview_allows_the_consented_batch(session):
+@pytest.mark.parametrize("early_response", [False, True])
+def test_preview_allows_the_consented_batch(session, early_response):
     ctx, capture = session
     page = ctx.new_page()
+    if early_response:
+        # A page route answers before the context route. The review must still
+        # see each attempt once, as when a frame disappears during navigation.
+        page.route("**/g/collect?*", lambda route: route.fulfill(status=204))
     visit(page, "/cookies")
     choose(page, "Accept")
     ready(page)
@@ -78,8 +86,41 @@ def test_preview_allows_the_consented_batch(session):
     ):
         page.evaluate("Tracking.beforePreview()")
     expect(page.locator(FRAME)).to_have_count(0)
+    assert page.evaluate("window.flushedWhileAttached")
     assert sorted(e["en"] for e in capture.events) == ["beacon", "fetch"]
     assert not capture.issues
+
+
+def test_preview_does_not_depend_on_an_analytics_response(session):
+    ctx, capture = session
+    page = ctx.new_page()
+    visit(page, "/cookies")
+    choose(page, "Accept")
+    ready(page)
+    page.evaluate("""() => {
+        const tag = document.querySelector('iframe[title="Analytics"]').contentWindow;
+        tag.finishMeasurement = () => {};
+        Tracking.beforePreview().then(() => window.previewReady = true);
+    }""")
+    page.wait_for_function("window.previewReady", timeout=1500)
+    expect(page.locator(FRAME)).to_have_count(0)
+    assert not capture.events
+
+
+def test_preview_checks_for_withdrawal_before_flushing(session):
+    ctx, capture = session
+    page = ctx.new_page()
+    visit(page, "/cookies")
+    choose(page, "Accept")
+    ready(page)
+    # Model a withdrawal visible in shared storage before its notification.
+    page.evaluate("""() => {
+        localStorage.setItem('go-cart:analytics-off', String(Date.now() + 60000));
+        return Tracking.beforePreview();
+    }""")
+    expect(page.locator(FRAME)).to_have_count(0)
+    assert not page.evaluate("window.flushedWhileAttached")
+    assert not capture.events
 
 
 @pytest.mark.parametrize("broadcast", [True, False])

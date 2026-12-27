@@ -84,7 +84,7 @@ python tools/ga4_review.py check --regional
 3. Run `check` with the captured policy first. Even if it reports failures, run `check --regional` separately. The second test verifies that the Nginx template's default matches the capture and simulates its regional header for successful analytics frames only. Both checks retain the Flask policy, and the legacy homepage keeps its original header. Neither command changes any deployment or Google setting.
 4. The legacy homepage comparison is informational. Findings for the proposed build produce a nonzero exit status. Check the event counts and names, consent transitions, cookies, policy violations and any synthetic markers in URLs, headers or batched request bodies. Compare immediate navigation to the preview against a result with a warning that leaves the editor open. Test withdrawal with a queued page view, after delivery to the local handler and with the consent response held open during a second tab's reload. A blocked request cannot establish that its contents are safe.
 
-These checks inspect browser attempts. They cannot establish delivery or processing by Google. Resolve unexpected events and lost measurements before deployment. Keep any final Realtime verification separate.
+The review counts attempts when the browser starts a request and reports cancellations separately. An intercepted attempt can appear even when navigating away would cancel the request. Before rollout, repeat automatic preview with a local HTTPS receiver or a separate staging property. Verify receipt of one request and one outcome, including on a slow connection. Keep any final Realtime verification separate.
 
 #### What happens to queued events
 
@@ -92,7 +92,7 @@ These checks inspect browser attempts. They cannot establish delivery or process
 
 The [analytics frame](../internal/templates/analytics.html) sets Google's [disable flag](https://developers.google.com/tag-platform/security/guides/privacy) and adds a restrictive Content Security Policy before closing. This prevents a queued batch from leaving when the frame closes. Requests already sent cannot be recalled. The server response clears Analytics cookies. Retry a failed save on the cookie page. If the browser blocks both communication methods, other tabs cannot receive an immediate update. Without local storage, new pages depend on the saved cookie.
 
-**Automatic preview** closes the frame while consent is still active, giving the tag a chance to send the request and outcome together before the editor navigates away. This adds no timer to the preview. A tag that has not finished loading can still miss the events.
+**Automatic preview** with consent signals `pagehide` to the analytics frame while it is still attached. Chromium can cancel requests started during frame removal. The editor allows up to 250 ms for the tag to finish, including a 25 ms pause after the last observed collection response so a second request can complete. The editor then closes the frame and opens the preview. With measurement off, the preview opens without waiting. Opting out still closes the frame immediately. A blocked or slow tag can miss an event, and a completed browser request cannot establish that Google processed it.
 
 #### Manual checks on an isolated staging site
 

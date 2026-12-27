@@ -254,14 +254,14 @@ async function doGenerate() {
     HTTP.post('/api/v1/cartogram', req_body, {
       'Content-type': 'application/json'
     }).then(
-      function (response: any) {
+      async function (response: any) {
         window.Tracking?.generation(state.handler, 'success')
         state.progressPercentage = 100
         window.clearInterval(progressUpdater)
         resolve(response)
         disableLeaveConfirmOnce()
         if (!response.warnings || response.warnings.length === 0) {
-          window.Tracking?.beforePreview?.()
+          await window.Tracking?.beforePreview?.()
           window.location.href = '/view/key/' + response.mapDBKey + '/preview'
         } else {
           state.warnings = response.warnings

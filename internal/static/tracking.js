@@ -32,14 +32,31 @@
     return canMeasure() ? frame?.contentDocument?.defaultView : null;
   }
 
-  function closeFrame({ finish = false } = {}) {
+  function closeFrame() {
     const previous = frame;
     frame = null;
     if (!previous) return;
-    // On a consented redirect, let the tag finish its batch in the frame's
-    // pagehide handler. During withdrawal the network must be blocked first.
-    if (!finish || !canMeasure()) previous.contentDocument?.defaultView?.stopMeasurement?.();
+    previous.contentDocument?.defaultView?.stopMeasurement?.();
     previous.remove();
+  }
+
+  function beforePreview() {
+    const tag = activeFrame();
+    if (!tag?.finishMeasurement) {
+      closeFrame();
+      return;
+    }
+    const current = frame;
+    return new Promise(resolve => {
+      // The parent owns the deadline so withdrawal can remove the frame at once.
+      const timer = setTimeout(done, 250);
+      function done() {
+        clearTimeout(timer);
+        if (frame === current) closeFrame();
+        resolve();
+      }
+      try { tag.finishMeasurement(done); } catch { done(); }
+    });
   }
 
   function apply(choice) {
@@ -70,7 +87,7 @@
     canMeasure,
     download: (extension) => activeFrame()?.recordDownload?.(extension),
     generation: (map, outcome) => activeFrame()?.recordMap?.(map, outcome),
-    beforePreview: () => closeFrame({ finish: true })
+    beforePreview
   };
 
   async function save(choice) {

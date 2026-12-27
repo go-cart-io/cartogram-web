@@ -191,7 +191,9 @@ class Capture:
             return route.fulfill(
                 body="Synthetic outbound destination", content_type="text/html"
             )
-        script = self.observe(req)
+        # Collection attempts are counted by the request listener, even if the
+        # originating frame disappears before this route can run.
+        script = None if is_collection(url) else self.observe(req)
         if script:
             return route.fulfill(body=script, content_type="application/javascript")
         return route.fulfill(status=204, headers={"Access-Control-Allow-Origin": ORIGIN})
@@ -270,6 +272,8 @@ class Capture:
             service_workers="block", viewport={"width": 1440, "height": 1050}
         )
         ctx.set_default_timeout(12000)
+        ctx.on("request", self.collection_started)
+        ctx.on("requestfailed", self.collection_failed)
         ctx.route("**/*", self.route)
         ctx.add_init_script("""
             addEventListener("securitypolicyviolation", e => {
@@ -288,6 +292,14 @@ class Capture:
         )
         ctx.on("dialog", lambda d: d.accept())
         return ctx
+
+    def collection_started(self, request):
+        if is_collection(urlsplit(request.url)):
+            self.observe(request)
+
+    def collection_failed(self, request):
+        if is_collection(urlsplit(request.url)):
+            self.issues.add("collection request failed or was cancelled")
 
 
 def cookies(ctx):
