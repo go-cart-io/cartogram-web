@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { FeatureCollection } from 'geojson'
 import { Toast, Modal } from 'bootstrap'
-import { reactive, ref, onMounted } from 'vue'
+import { reactive, ref, onMounted, nextTick } from 'vue'
 
 import * as config from '@/common/lib/config'
 import * as datatable from '../lib/datatable'
 import * as util from '../lib/util'
-import HTTP from '../lib/http'
+import HTTP, { RequestError } from '../lib/http'
+import { useStudy } from '../composables/useStudy'
 import { disableLeaveConfirmOnce, useLeaveConfirm } from '../composables/useLeaveConfirm'
 
 import CFormGeojson from './CFormGeojson.vue'
@@ -17,9 +18,11 @@ import CFormChoropleth from './CFormChoropleth.vue'
 import CPreview from './CPreview.vue'
 import CDataTable from './CDataTable.vue'
 import CSenseCheck from './CSenseCheck.vue'
+import CStudyChoice from './CStudyChoice.vue'
 
 import { useProjectStore } from '../stores/project'
 const store = useProjectStore()
+const study = useStudy(store)
 
 const mapDBKey = util.generateShareKey(32)
 const csvFormEl = ref()
@@ -76,6 +79,13 @@ async function onGeoJsonChanged(
   isInitialized: boolean = true
 ) {
   state.handler = handler
+  study.reset(
+    props.csvUrl?.startsWith('/static/userdata/')
+      ? 'project'
+      : handler === 'custom'
+        ? 'upload'
+        : 'sample'
+  )
   state.geojsonRegionCol = regionCol
   state.isInitialized = isInitialized
   store.geojsonData = geojsonData
@@ -123,21 +133,23 @@ async function getGeneratedCartogram() {
   // Check extensivity for columns selected as cartogram (contiguous or non-contiguous)
   const cartogramCols = [
     ...datatable.getColsByVisType(store.dataTable, 'contiguous'),
-    ...datatable.getColsByVisType(store.dataTable, 'noncontiguous'),
+    ...datatable.getColsByVisType(store.dataTable, 'noncontiguous')
   ]
   if (cartogramCols.length > 0) {
+    state.isProcessing = true
     store.dataTable.fields[config.COL_REGIONMAP].show = true
     store.dataTable.fields[config.COL_AREA].show = true
     const csvForCheck = await util.getGeneratedCSV(store.dataTable)
     store.dataTable.fields[config.COL_REGIONMAP].show = false
     store.dataTable.fields[config.COL_AREA].show = false
 
+    const meta = await study.prepare('screening', state.handler)
     try {
       const checkResult = (await HTTP.post(
-          '/api/v1/cartogram/check-extensivity',
-          JSON.stringify({ csv: csvForCheck, columns: cartogramCols }),
-          { 'Content-type': 'application/json' }
-        )) as Record<string, { extensivity_violated: boolean | null; gamma_max: number | null }>
+        '/api/v1/cartogram/check-extensivity',
+        JSON.stringify({ csv: csvForCheck, columns: cartogramCols, study: meta }),
+        { 'Content-type': 'application/json' }
+      )) as Record<string, { extensivity_violated: boolean | null; gamma_max: number | null }>
 
       const violated = Object.entries(checkResult)
         .filter(([, v]) => v.extensivity_violated === true)
@@ -149,11 +161,19 @@ async function getGeneratedCartogram() {
 
       if (violated.length > 0) {
         violatedColumns.value = violated
+        await nextTick()
         senseCheckRef.value?.open()
         return
       }
-    } catch {
-      // If the check fails, proceed anyway
+    } catch (error) {
+      study.failed(
+        'screening',
+        meta,
+        csvForCheck,
+        error instanceof RequestError ? error.causeCode : 'request'
+      )
+    } finally {
+      state.isProcessing = false
     }
   }
 
@@ -188,12 +208,14 @@ async function doGenerate() {
   store.dataTable.fields[config.COL_AREA].show = false
 
   // Prepare vega settings
-  let settings = JSON.parse(JSON.stringify(store.choroSettings))
+  const settings = JSON.parse(JSON.stringify(store.choroSettings))
   settings.spec = JSON.parse(settings.spec)
+  const meta = await study.prepare('generation', state.handler)
 
   await new Promise<any>(function (resolve, reject) {
     const req_body = JSON.stringify({
       title: store.title,
+      study: meta,
       scheme: store.cartoColorScheme,
       handler: state.handler,
       csv: csvData,
@@ -218,7 +240,7 @@ async function doGenerate() {
             }
 
             state.progressName = progress.name
-            let rawPercentage = Math.floor(progress.progress * 100)
+            const rawPercentage = Math.floor(progress.progress * 100)
             state.progressPercentage = 5 + 0.9 * rawPercentage
             // state.error += progress.stderr
             console.log(progress.stderr)
@@ -228,15 +250,18 @@ async function doGenerate() {
       500
     )
 
+    window.Tracking?.generation(state.handler, 'requested')
     HTTP.post('/api/v1/cartogram', req_body, {
       'Content-type': 'application/json'
     }).then(
-      function (response: any) {
+      async function (response: any) {
+        window.Tracking?.generation(state.handler, 'success')
         state.progressPercentage = 100
         window.clearInterval(progressUpdater)
         resolve(response)
         disableLeaveConfirmOnce()
         if (!response.warnings || response.warnings.length === 0) {
+          await window.Tracking?.beforePreview?.()
           window.location.href = '/view/key/' + response.mapDBKey + '/preview'
         } else {
           state.warnings = response.warnings
@@ -244,6 +269,9 @@ async function doGenerate() {
         }
       },
       function (error: any) {
+        const cause = error instanceof RequestError ? error.causeCode : 'request'
+        window.Tracking?.generation(state.handler, cause)
+        study.failed('generation', meta, csvData, cause)
         state.progressPercentage = 100
         window.clearInterval(progressUpdater)
         reject(error)
@@ -304,12 +332,14 @@ async function doGenerate() {
           v-bind:disabled="!state.isInitialized"
           v-on:changed="
             () => {
+              study.uploaded()
               previewEl.updateData()
               if (store.regionWarnings.size <= 0) collapseStep('2')
             }
           "
           v-on:regionResolve="
             () => {
+              study.edited()
               previewEl.resolveRegionIssues()
               if (store.regionWarnings.size <= 0) collapseStep('2')
             }
@@ -376,14 +406,15 @@ async function doGenerate() {
       <div id="step4" class="accordion-collapse collapse show p-2">
         <div class="p-2">
           <p class="bg-warning-subtle p-1 rounded">
-            <span class="badge text-bg-warning">Important</span> Your data will be deleted from our
-            server within 2 days unless you share and access a non-preview link. Please back up your
-            original data.
+            <span class="badge text-bg-warning">Important</span> We delete preview-only maps after
+            1–2 days. Clicking Share, opening a shared link or loading an embedded map keeps the map
+            and its data for about a year from that action. Keep a backup of your original data.
           </p>
+          <CStudyChoice v-if="study.days" v-bind:study="study" />
           <button
             id="generateBtn"
             class="btn btn-primary"
-            v-bind:disabled="state.isProcessing || !state.isInitialized"
+            v-bind:disabled="state.isProcessing || !state.isInitialized || study.busy.value"
             v-on:click="getGeneratedCartogram"
           >
             Generate
@@ -416,8 +447,18 @@ async function doGenerate() {
       <c-data-table
         v-if="state.isInitialized && store.dataTable.items.length > 0"
         v-on:colorFieldsChanged="previewEl.updateColorFields()"
-        v-on:labelChanged="previewEl.updateData()"
-        v-on:valueChanged="(row, col, value) => previewEl.setDataItem(row, col, value)"
+        v-on:labelChanged="
+          () => {
+            study.edited()
+            previewEl.updateData()
+          }
+        "
+        v-on:valueChanged="
+          (row, col, value) => {
+            study.edited()
+            previewEl.setDataItem(row, col, value)
+          }
+        "
       />
     </div>
   </div>
@@ -438,9 +479,9 @@ async function doGenerate() {
 
   <CSenseCheck
     ref="senseCheckRef"
-    :columns="violatedColumns"
-    @proceed="onSenseCheckProceed"
-    @backToData="() => {}"
+    v-bind:columns="violatedColumns"
+    v-bind:onStudyEvent="study.code.value ? study.record : undefined"
+    v-on:proceed="onSenseCheckProceed"
   />
 
   <div class="modal" id="progressBackdrop" tabindex="-1" aria-hidden="true">
@@ -457,7 +498,7 @@ async function doGenerate() {
           <div v-if="state.warnings.length > 0" class="mt-2">
             <div>Finished the generation with minor warning(s):</div>
             <ul>
-              <li v-for="warning in state.warnings">{{ warning }}</li>
+              <li v-for="(warning, index) in state.warnings" v-bind:key="index">{{ warning }}</li>
             </ul>
             <div>
               <a

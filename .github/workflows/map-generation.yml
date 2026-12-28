@@ -1,0 +1,49 @@
+name: Map generation
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - .github/workflows/map-generation.yml
+      - internal/**
+      - test-data/**
+      - tools/pull-executable.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Generate sample and uploaded maps on Linux x86-64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: python:3.12-bookworm
+    services:
+      redis:
+        image: redis:alpine
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Build the frontend manifest used by Flask
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build-only
+      - name: Install the backend and bundled generator
+        run: |
+          test "$(uname -m)" = x86_64
+          python -m pip install -r internal/requirements.txt pytest
+          bash -e tools/pull-executable.sh
+          sha256sum internal/executable/cartogram-linux-amd64
+      - name: Exercise map creation with disposable files and Redis
+        working-directory: internal
+        run: python -m pytest -q tests/test_web.py

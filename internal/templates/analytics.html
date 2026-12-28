@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <title>go-cart.io | {{ page }}</title>
+</head>
+<body>
+<script nonce="{{ nonce }}">
+  // Keep the tag away from the editor, outbound links and download paths.
+  if (window.parent !== window && !location.hash && !document.referrer &&
+      window.parent.Tracking?.canMeasure?.()) {
+    const id = {{ tracking_id | tojson }};
+    const maps = new Set({{ maps | tojson }});
+    const outcomes = new Set(["requested", "success", "validation", "preparation",
+      "generation", "storage", "rate_limit", "network", "timeout", "request"]);
+    window.dataLayer = [];
+    function gtag() { window.dataLayer.push(arguments); }
+    gtag("consent", "default", {
+      analytics_storage: "granted", ad_storage: "denied",
+      ad_user_data: "denied", ad_personalization: "denied"
+    });
+    gtag("js", new Date());
+    gtag("config", id, {
+      page_location: "https://go-cart.io/{{ page }}",
+      page_title: "go-cart.io | {{ page }}",
+      page_referrer: "",
+      cookie_domain: "none",
+      allow_google_signals: false,
+      allow_ad_personalization_signals: false,
+      send_page_view: false
+    });
+    gtag("event", "page_view");
+    window.recordDownload = (ext) => {
+      if (["svg", "json", "csv"].includes(ext)) {
+        gtag("event", "file_download", { file_extension: ext });
+      }
+    };
+    window.recordMap = (map, outcome) => {
+      if (outcomes.has(outcome)) {
+        gtag("event", "map_generation", {
+          map_type: maps.has(map) ? map : "custom",
+          outcome
+        });
+      }
+    };
+    window.finishMeasurement = (done) => {
+      // During a real preview redirect, notify the tag while this document is
+      // still attached. Chromium can cancel requests started during removal.
+      const finish = () => {
+        if (!window.parent.Tracking?.canMeasure?.()) return done();
+        const start = performance.now();
+        let settle;
+        const observer = new PerformanceObserver(list => {
+          if (list.getEntries().some(e => e.startTime >= start && e.name.includes("/g/collect?"))) {
+            // A batch can use more than one request. Closing on the first
+            // response can cancel a second beacon completing just after it.
+            clearTimeout(settle);
+            settle = setTimeout(() => {
+              observer.disconnect();
+              done();
+            }, 25);
+          }
+        });
+        observer.observe({ entryTypes: ["resource"] });
+        window.dispatchEvent(new PageTransitionEvent("pagehide"));
+      };
+      if (document.readyState === "complete") finish();
+      else window.addEventListener("load", finish, { once: true });
+    };
+    window.stopMeasurement = () => {
+      window["ga-disable-" + id] = true;
+      // Removing an iframe can flush a batch that was queued before opt-out.
+      // Cut off the frame's network access before its pagehide handlers run.
+      const policy = document.createElement("meta");
+      policy.httpEquiv = "Content-Security-Policy";
+      policy.content = "default-src 'none'";
+      document.head.appendChild(policy);
+    };
+    const tag = document.createElement("script");
+    tag.async = true;
+    tag.src = "https://www.googletagmanager.com/gtag/js?id=" + id;
+    document.head.appendChild(tag);
+  }
+</script>
+</body>
+</html>

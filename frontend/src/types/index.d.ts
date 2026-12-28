@@ -1,6 +1,7 @@
 export {}
 
 interface CartogramConfig {
+  studyDays?: number
   mode?: string
   maps: CMapHandlers
   mapName?: string
@@ -24,7 +25,11 @@ interface CartogramConfig {
 
 declare global {
   interface Window {
-    gtag: (...args: any[]) => void
+    Tracking?: {
+      download: (extension: 'svg' | 'json' | 'csv') => void
+      generation: (map: string, outcome: string) => void
+      beforePreview: () => Promise<void> | void
+    }
     CARTOGRAM_CONFIG: CartogramConfig
   }
 }

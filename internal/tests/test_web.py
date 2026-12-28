@@ -1,6 +1,9 @@
 import json
 import time
+from zipfile import ZIP_DEFLATED, ZipFile
 
+import geopandas
+import pytest
 from utils import file_utils
 
 
@@ -58,22 +61,32 @@ def test_cartogram_post_world(client):
     assert response.status_code == 200
 
 
-def test_cartogram_post_inset(client, test_data_dir):
+@pytest.mark.parametrize("boundary_format", ["geojson", "shapefile"])
+def test_cartogram_post_inset(client, test_data_dir, tmp_path, boundary_format):
     key = time.time()
 
     csv_file = test_data_dir / "usa_by_state_since_1959.csv"
-    geojson_file = test_data_dir / "usa_by_state_since_1959_region.geojson"
+    boundary = test_data_dir / "usa_by_state_since_1959_region.geojson"
+    if boundary_format == "shapefile":
+        features = geopandas.read_file(boundary)[["Region", "geometry"]]
+        features.to_file(tmp_path / "states.shp", driver="ESRI Shapefile")
+        boundary = tmp_path / "boundary.zip"
+        with ZipFile(boundary, "w", ZIP_DEFLATED) as archive:
+            for part in tmp_path.glob("states.*"):
+                archive.write(part, part.name)
 
     with open(str(csv_file), "r") as file:
         csv_string = file.read()
 
-    with open(str(geojson_file), "rb") as file:
-        data = {"file": (file, "filename")}
+    with boundary.open("rb") as file:
+        data = {"file": (file, boundary.name)}
         response = client.post(
             f"/api/v1/cartogram/preprocess/{key}",
             data=data,
             content_type="multipart/form-data",
         )
+    assert response.status_code == 200
+    assert "Region" in response.json["unique"]
 
     testdata = {
         "title": "",

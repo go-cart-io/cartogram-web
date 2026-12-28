@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { Modal } from 'bootstrap'
 import * as d3 from 'd3'
 import type { FeatureCollection, Feature } from 'geojson'
 import { useProjectStore } from '../stores/project'
+import type { StudyEvent } from '../composables/useStudy'
 
 const store = useProjectStore()
 
 const props = defineProps<{
+  onStudyEvent?: (event: StudyEvent) => void
   columns: Array<{
     index: number
     label: string
@@ -215,7 +217,6 @@ function drawPieChart() {
   allData.sort((a, b) => b.value - a.value)
 
   // Top 8 slices + Others
-  const total = allData.reduce((s, d) => s + d.value, 0)
   const TOP_N = 8
 
   const colors = d3.schemeTableau10
@@ -331,10 +332,27 @@ function drawMiniMapAll() {
     .attr('opacity', 0.7)
 }
 
-watch(currentStep, () => {
+function record(kind: string, fields: Record<string, unknown> = {}) {
+  if (currentCol.value) props.onStudyEvent?.({ kind, variable: currentCol.value.label, ...fields })
+}
+
+function showWarning() {
   questionPhase.value = 'merge'
-  nextTick(() => drawMiniMap())
-})
+  nextTick(() => {
+    record('warning')
+    const pair = regionPair.value
+    if (!pair) {
+      record('no_pair')
+      return
+    }
+    if (props.onStudyEvent) record('merge', {
+      pair: [pair.regionA, pair.regionB],
+      a: formatNum(pair.valueA), b: formatNum(pair.valueB),
+      sum: formatNum(sumValue.value), average: formatNum(avgValue.value)
+    })
+    drawMiniMap()
+  })
+}
 
 function open() {
   currentStep.value = 0
@@ -343,7 +361,7 @@ function open() {
   if (modalEl.value) {
     modalInstance = new Modal(modalEl.value, { backdrop: 'static', keyboard: false })
     modalInstance.show()
-    nextTick(() => drawMiniMap())
+    showWarning()
   }
 }
 
@@ -357,15 +375,15 @@ function finish() {
 }
 
 function backToData() {
+  record('back')
   close()
   emit('backToData')
 }
 
-const mergeVote = ref<'sum' | 'average' | 'skip'>('skip')
-
 function advanceToNextColumn() {
   if (currentStep.value < props.columns.length - 1) {
     currentStep.value++
+    showWarning()
   } else {
     finish()
   }
@@ -375,27 +393,39 @@ function answer(userAnswer: 'sum' | 'average') {
   if (!currentCol.value) return
 
   if (questionPhase.value === 'merge') {
-    mergeVote.value = userAnswer
+    record('answer_merge', { choice: userAnswer })
     questionPhase.value = 'total'
-    nextTick(() => drawMiniMapAll())
+    nextTick(() => {
+      if (props.onStudyEvent) record('total', {
+        count: mapTotal.value.count,
+        sum: formatNum(mapTotal.value.sum), average: formatNum(mapTotal.value.avg)
+      })
+      drawMiniMapAll()
+    })
     return
   }
 
   // Phase 'total' — the second answer is authoritative
+  record('answer_total', { choice: userAnswer })
   if (userAnswer === 'average') {
     columnsToSwitch.value.push(currentCol.value.label)
     questionPhase.value = 'result'
-    nextTick(() => drawPieChart())
+    nextTick(() => {
+      drawPieChart()
+      record('recommendation', { pie: !!mapContainer.value?.querySelector('svg path') })
+    })
   } else {
     advanceToNextColumn()
   }
 }
 
 function onResultChoropleth() {
+  record('choose', { choice: 'choropleth' })
   advanceToNextColumn()
 }
 
 function onResultCartogram() {
+  record('choose', { choice: 'cartogram' })
   if (currentCol.value) {
     const idx = columnsToSwitch.value.indexOf(currentCol.value.label)
     if (idx >= 0) columnsToSwitch.value.splice(idx, 1)
@@ -404,6 +434,7 @@ function onResultCartogram() {
 }
 
 function skipChoropleth() {
+  record('skip', { choice: 'choropleth' })
   // Mark all columns for choropleth switch and finish
   for (const col of props.columns) {
     if (!columnsToSwitch.value.includes(col.label)) {
@@ -414,6 +445,7 @@ function skipChoropleth() {
 }
 
 function skipCartogram() {
+  record('skip', { choice: 'cartogram' })
   // Keep all as cartogram and finish
   columnsToSwitch.value = []
   finish()
@@ -473,13 +505,13 @@ defineExpose({ open })
                 </p>
 
                 <div class="d-flex flex-column gap-2">
-                  <button class="btn btn-outline-primary text-start sense-btn" @click="answer('sum')">
+                  <button class="btn btn-outline-primary text-start sense-btn" v-on:click="answer('sum')">
                     <span class="sense-btn-value">~{{ formatNum(sumValue) }}{{ currentUnit }}</span>
                     <span class="sense-btn-hint">
                       The sum — like total population, regionwide GDP, number of hospitals
                     </span>
                   </button>
-                  <button class="btn btn-outline-primary text-start sense-btn" @click="answer('average')">
+                  <button class="btn btn-outline-primary text-start sense-btn" v-on:click="answer('average')">
                     <span class="sense-btn-value">~{{ formatNum(avgValue) }}{{ currentUnit }}</span>
                     <span class="sense-btn-hint">
                       Somewhere between the two — like temperature, population density (people per km²), average life expectancy
@@ -496,7 +528,7 @@ defineExpose({ open })
                 </p>
 
                 <div class="d-flex flex-column gap-2">
-                  <button class="btn btn-outline-primary text-start sense-btn" @click="answer('sum')">
+                  <button class="btn btn-outline-primary text-start sense-btn" v-on:click="answer('sum')">
                     <span class="sense-btn-value">
                       ~{{ formatNum(mapTotal.sum) }}{{ currentUnit }} (the sum)
                     </span>
@@ -504,7 +536,7 @@ defineExpose({ open })
                       Adding up makes sense — e.g. total CO₂ emissions, total land area, number of schools
                     </span>
                   </button>
-                  <button class="btn btn-outline-primary text-start sense-btn" @click="answer('average')">
+                  <button class="btn btn-outline-primary text-start sense-btn" v-on:click="answer('average')">
                     <span class="sense-btn-value">
                       ~{{ formatNum(mapTotal.avg) }}{{ currentUnit }} (the average)
                     </span>
@@ -518,7 +550,7 @@ defineExpose({ open })
 
             <div v-else class="text-muted">
               Not enough data to generate a question for this column.
-              <button class="btn btn-link" @click="advanceToNextColumn()">Continue</button>
+              <button class="btn btn-link" v-on:click="record('continue'); advanceToNextColumn()">Continue</button>
             </div>
           </template>
 
@@ -542,24 +574,24 @@ defineExpose({ open })
             </p>
 
             <div class="d-flex flex-column gap-2">
-              <button class="btn btn-primary" @click="onResultChoropleth()">
+              <button class="btn btn-primary" v-on:click="onResultChoropleth()">
                 Try a choropleth instead
               </button>
-              <button class="btn btn-outline-secondary" @click="onResultCartogram()">
+              <button class="btn btn-outline-secondary" v-on:click="onResultCartogram()">
                 Create cartogram anyway
               </button>
             </div>
           </template>
         </div>
         <div class="modal-footer justify-content-between">
-          <button class="btn btn-outline-secondary btn-sm" @click="backToData()">
+          <button class="btn btn-outline-secondary btn-sm" v-on:click="backToData()">
             Back to data
           </button>
           <div class="d-flex gap-2" v-if="questionPhase !== 'result'">
-            <button class="btn btn-outline-secondary btn-sm" @click="skipChoropleth()">
+            <button class="btn btn-outline-secondary btn-sm" v-on:click="skipChoropleth()">
               Skip — Try a Choropleth Instead
             </button>
-            <button class="btn btn-outline-secondary btn-sm" @click="skipCartogram()">
+            <button class="btn btn-outline-secondary btn-sm" v-on:click="skipCartogram()">
               Skip — Make Cartogram Anyway
             </button>
           </div>
