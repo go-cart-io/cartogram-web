@@ -43,11 +43,16 @@ def consent():
         samesite="Lax",
     )
     if choice == "no":
-        for name in request.cookies:
-            if re.fullmatch(r"_ga(_[a-zA-Z0-9]+)?|_gid|_gat", name):
-                response.delete_cookie(name, secure=True)
-                if request.host.split(":")[0] in ("go-cart.io", "www.go-cart.io"):
-                    response.delete_cookie(name, domain="go-cart.io", secure=True)
+        # Only the server configuration may supply names for Set-Cookie.
+        names = ["_ga", "_gid", "_gat"]
+        if stream := measurement_id():
+            names.append("_ga_" + stream.removeprefix("G-"))
+        for name in names:
+            if name not in request.cookies:
+                continue
+            response.delete_cookie(name, secure=True)
+            if request.host.split(":")[0] in ("go-cart.io", "www.go-cart.io"):
+                response.delete_cookie(name, domain="go-cart.io", secure=True)
     response.cache_control.no_store = True
     return response
 

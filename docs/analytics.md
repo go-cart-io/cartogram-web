@@ -86,7 +86,9 @@ python tools/ga4_review.py check --regional
 
 The review counts attempts when the browser starts a request and reports cancellations separately. An intercepted attempt can appear even when navigating away would cancel the request. Before rollout, repeat automatic preview with a local HTTPS receiver or a separate staging property. Verify receipt of one request and one outcome, including on a slow connection. Keep any final Realtime verification separate.
 
-#### What happens to queued events
+#### Cookie removal and queued events
+
+On withdrawal, the server expires the [GA4 cookies](https://support.google.com/analytics/answer/11397207) for the configured stream (`_ga` and `_ga_<container-id>`) and the legacy `_gid` and `_gat` cookies if present. It derives the stream suffix from its validated measurement ID. On go-cart.io and www.go-cart.io it covers both host and parent-domain cookies. If you replace a stream, account for its old cookie name explicitly. Other streams' cookies are left alone.
 
 **Opt Out** stops measurement in the current tab before saving the choice. Other open tabs receive the change through BroadcastChannel or a storage event. Where available, local storage holds an opt-out expiry (`go-cart:analytics-off`) for up to one year, so a reload during a slow or failed save also stays silent. The expiry can only block measurement. Accepting again requires a successful save, and the server still checks the HttpOnly preference cookie before it serves the tag.
 

@@ -164,6 +164,39 @@ def test_consent_gate_and_sanitized_page(local, monkeypatch):
         assert client.get(url).status_code == 404
 
 
+@pytest.mark.parametrize("host", ["localhost", "go-cart.io", "www.go-cart.io"])
+def test_withdrawal_only_expires_our_analytics_cookies(local, host):
+    _, client = local
+    expected = {"_ga", "_gid", "_gat", "_ga_TEST123456"}
+    for name in expected | {"_ga_OTHER123", "unrelated"}:
+        client.set_cookie(name, "old", domain=host)
+    response = client.post(
+        "/api/v1/consent", base_url=f"https://{host}", data={"consent": "no"}
+    )
+    assert response.status_code == 200
+    deleted = [
+        value
+        for value in response.headers.getlist("Set-Cookie")
+        if "Max-Age=0" in value
+    ]
+    assert all("Secure" in value and "Path=/" in value for value in deleted)
+    assert {v.split("=")[0] for v in deleted if "Domain=" not in v} == expected
+    domain_names = {v.split("=")[0] for v in deleted if "Domain=go-cart.io" in v}
+    assert domain_names == (set() if host == "localhost" else expected)
+    assert len(deleted) == len(expected) + len(domain_names)
+    assert client.get_cookie("_ga_OTHER123", domain=host).value == "old"
+
+
+def test_withdrawal_without_a_configured_stream(local, monkeypatch):
+    _, client = local
+    monkeypatch.setattr(settings, "CARTOGRAM_GA_TRACKING_ID", "")
+    client.set_cookie("_ga", "old")
+    client.set_cookie("_ga_OTHER123", "unrelated")
+    response = client.post("/api/v1/consent", data={"consent": "no"})
+    assert client.get_cookie("_ga") is None
+    assert "_ga_OTHER123" not in str(response.headers)
+
+
 def test_regional_csp_only_on_consented_frame(local):
     _, client = local
     sources = {"https://*.google-analytics.com", "https://*.analytics.google.com"}
