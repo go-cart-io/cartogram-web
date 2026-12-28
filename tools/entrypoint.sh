@@ -1,18 +1,28 @@
 #!/bin/sh
 
-# Your "wait for DB" logic goes here
-echo "Waiting for database..."
-until python3 -c "
+# settings.py enables database-backed storage whenever the variable is present.
+if [ "${CARTOGRAM_DATABASE_URI+set}" = set ]; then
+  if [ -z "$CARTOGRAM_DATABASE_URI" ]; then
+    echo "CARTOGRAM_DATABASE_URI is empty. Set a URI or unset the variable." >&2
+    exit 1
+  fi
+
+  echo "Waiting for database..."
+  until python3 -c "
+from sqlalchemy import text
 from web import create_app, db
-app = create_app()
-with app.app_context():
-    print('Database connection check passed')
-" 2>&1; do
-  sleep 1
-done
-echo "Database ready! Applying migrations..."
-flask db upgrade
-echo "Migrations completed!"
+with create_app().app_context():
+    db.session.execute(text('SELECT 1'))
+"; do
+    sleep 1
+  done
+  echo "Database ready! Applying migrations..."
+  flask --app "${FLASK_APP:-web.py}" db upgrade || {
+    echo "Migration failed. Stopping startup." >&2
+    exit 1
+  }
+  echo "Migrations completed!"
+fi
 
 # Check the first argument passed to the entrypoint
 if [ "$1" = "production" ]; then
