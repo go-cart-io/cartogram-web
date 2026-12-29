@@ -20,8 +20,7 @@
       analytics_storage: "granted", ad_storage: "denied",
       ad_user_data: "denied", ad_personalization: "denied"
     });
-    gtag("js", new Date());
-    gtag("config", id, {
+    const settings = {
       page_location: "https://go-cart.io/{{ page }}",
       page_title: "go-cart.io | {{ page }}",
       page_referrer: "",
@@ -29,7 +28,10 @@
       allow_google_signals: false,
       allow_ad_personalization_signals: false,
       send_page_view: false
-    });
+    };
+    gtag("set", settings);
+    gtag("js", new Date());
+    gtag("config", id, settings);
     gtag("event", "page_view");
     window.recordDownload = (ext) => {
       if (["svg", "json", "csv"].includes(ext)) {

@@ -161,8 +161,18 @@ def replay(directory):
             "() => dataLayer.map(args => [...args])"
         )
         assert commands[0][0:2] == ["consent", "default"]
-        assert commands[2][0:2] == ["config", "G-TEST123456"]
-        assert commands[3:] == [
+        # A tag can initialize on "js" before it processes "config".
+        assert commands[1][0] == "set"
+        assert commands[2][0] == "js"
+        assert commands[3][0:2] == ["config", "G-TEST123456"]
+        defaults = commands[1][1]
+        assert defaults == commands[3][2]
+        assert defaults["send_page_view"] is False
+        assert defaults["page_location"] == "https://go-cart.io/home"
+        assert defaults["page_referrer"] == ""
+        assert defaults["allow_google_signals"] is False
+        assert defaults["allow_ad_personalization_signals"] is False
+        assert commands[4:] == [
             ["event", "page_view"],
             ["event", "file_download", {"file_extension": "json"}],
             [
@@ -214,7 +224,8 @@ def replay(directory):
             "() => dataLayer.map(args => [...args])"
         )
         assert commands[-1] == ["event", "file_download", {"file_extension": "csv"}]
-        assert commands[2][2]["page_location"] == "https://go-cart.io/preview"
+        assert commands[1][1] == commands[3][2]
+        assert commands[3][2]["page_location"] == "https://go-cart.io/preview"
         assert not any(
             w in json.dumps(commands, default=str)
             for w in ("Private", "Secret", "Population")
