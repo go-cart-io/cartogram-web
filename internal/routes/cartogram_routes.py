@@ -1,15 +1,13 @@
-import datetime
 import json
 
 import handlers
 import settings
-from carto import parser
+from carto import parser, retention
 from flask import Blueprint, Response, current_app, render_template, request
 from models import CartogramEntry
 from views import tracking
 
 cartogram_bp = Blueprint("cartogram", __name__)
-db = current_app.extensions["sqlalchemy"]
 default_cartogram_handler = "conterminous_usa_by_state_since_1959"
 
 
@@ -92,10 +90,9 @@ def cartogram_by_key(string_key, mode):
 
     if mode != "preview":
         try:
-            cartogram_entry.date_accessed = datetime.datetime.now(datetime.UTC)
-            db.session.commit()
+            retention.refresh_access(string_key)
         except Exception:
-            db.session.rollback()
+            current_app.logger.warning("Could not refresh cartogram retention")
 
     map_spec = {}
     if cartogram_entry.settings:

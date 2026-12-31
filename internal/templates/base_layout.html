@@ -3,31 +3,7 @@
 
 <head>
 
-  <!-- Google Analytics tracking code -->
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-
-    gtag("consent", "default", {
-         "ad_storage": "denied",
-         "ad_user_data": "denied",
-         "ad_personalization": "denied",
-         "analytics_storage": "denied",
-         "wait_for_update": 500
-    });
-  </script>
-  <script async src="https://www.googletagmanager.com/gtag/js?id={{ tracking.tracking_id }}"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-
-    gtag("js", new Date());
-    gatg("config", "{{ tracking.tracking_id }}");
-  </script>
-  
   {% include 'header.html' %}
-
-  <script src="{{ url_for('static', filename='tracking.js') }}"></script>
 
   <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/favicon.png') }}">
   <meta name="author" content="Michael T. Gastner, Atima Tharatipyakul">
@@ -101,26 +77,22 @@
 
   {% include 'footer.html' %}
 
-  {% if tracking.action == "demand_consent" %}
-
-  <div class="fixed-bottom bg-light" id="cookie-consent">
-    <div class="container pb-1 pt-3">
-      <p class="text-muted text-center">
-        This website uses cookies to improve your experience and collect anonymized usage statistics.
-        <span class="consent-buttons">
-          <button class="ml-2 btn btn-sm btn-primary" onclick="Tracking.consentToTracking()">Accept</button>
-          <button class="ml-2 btn btn-sm btn-outline-primary" onclick="Tracking.optOutOfTracking()">Opt Out</button>
-          <span class="ml-2"><a href="/cookies">Learn More</a></span>
-        </span>
-      </p>
+  {% if tracking.enabled and tracking.action == "demand_consent" and tracking.page != "cookies" %}
+  <div class="fixed-bottom bg-light border-top" id="cookie-consent">
+    <div class="container py-2 text-center">
+      May we use Google Analytics cookies to understand how visitors interact with go-cart.io?
+      <span class="consent-buttons">
+        <button type="button" class="btn btn-sm btn-primary" data-consent="yes">Accept</button>
+        <button type="button" class="btn btn-sm btn-outline-primary" data-consent="no">Opt Out</button>
+        <a href="/cookies">Learn more</a>
+      </span>
+      <div id="cookie-status" role="status"></div>
     </div>
   </div>
-
-  {% elif tracking.action == "track" %}
-
-  <script>Tracking.beginTracking();</script>
-
   {% endif %}
+  <script src="{{ url_for('static', filename='tracking.js') }}"
+          data-page="{{ tracking.page if tracking.enabled and tracking.page else '' }}"
+          data-preference="{{ tracking.action }}"></script>
 
   {% block javascript %}{% endblock %}
 </body>

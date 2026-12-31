@@ -1,27 +1,30 @@
 {% extends 'base_layout.html' %}
 
-
 {% block content %}
-<div class="container-fluid p-3">
+<div class="container py-4">
   <h1 class="text-primary">Cookies on go-cart.io</h1>
-
-  <p>Cookies are small files stored in your browser that store information about your session and how you are using
-    our website. We use two types of cookies.</p>
-
-  <h2 class="text-primary">Performance Cookies</h2>
-
-  <p>We use Google Analytics to gather statistics on how people like you use our website. Google Analytics stores
-    cookies for collecting anonymized information about how you arrived at our website, what pages on our website
-    you visit, and how long your visit lasts. Google does not use or share data about how you use our website.
-  </p>
-
-  <p>You may opt-out of receiving these cookies.</p>
-
-  <h2 class="text-primary">Strictly Necessary Cookies</h2>
-
-  <p>These cookies store information about your session that is necessary for the website to function properly.</p>
-
-  <p>Strictly necessary cookies cannot be turned off.</p>
-
+  <h2>Optional analytics</h2>
+  <p>With your permission, Google Analytics uses cookies to recognize a browser across visits.
+    We measure visits to sections of the site, time spent, download formats, and map requests
+    by built-in map or custom map and outcome. Google receives technical details such as your
+    IP address and browser information and can estimate your location.</p>
+  <p>We use fixed page categories and omit the referring address, map titles, sharing links,
+    variable names, data values, and detailed errors. See
+    <a href="https://policies.google.com/privacy" rel="noreferrer">Google’s privacy policy</a>.</p>
+  <p>We use Google Analytics only if you accept analytics cookies.
+    You can change your choice here at any time.
+    Opting out stops future measurement and clears our analytics cookies. It does not erase
+    past reports. All map features work either way.</p>
+  <p id="cookie-status" role="status"></p>
+  <button type="button" class="btn btn-primary" data-consent="yes">Accept</button>
+  <button type="button" class="btn btn-outline-primary" data-consent="no">Opt Out</button>
+  <h2 class="mt-4">Necessary cookies</h2>
+  <p>We remember your choice in a cookie for one year. If you opt out, we also store an
+    expiry date in this browser's local storage so other tabs can stop immediately,
+    even if the server is slow or unavailable. This opt-out lasts up to one year or
+    until you accept analytics again. The contact form also uses
+    a session cookie to verify submissions.</p>
+  <p>Pages also request fonts from Google Fonts and libraries from content delivery networks.
+    Your browser connects to those services to display the site regardless of your analytics choice.</p>
 </div>
 {% endblock %}

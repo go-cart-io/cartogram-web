@@ -11,23 +11,27 @@ from flask_migrate import Migrate
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 
-def create_app():
+def create_app(config=None):
     app = Flask(__name__)
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
     Asset(app)
     CORS(app, resources={r"/api/*": {"origins": "*"}})
 
-    app.app_context().push()
     app.logger.setLevel(logging.INFO)
     app.secret_key = settings.SECRET_KEY
-    app.config["SQLALCHEMY_DATABASE_URI"] = settings.DATABASE_URI
+    app.config["SQLALCHEMY_DATABASE_URI"] = getattr(settings, "DATABASE_URI", None)
     # This gets rid of an annoying Flask error message. We don't need this feature anyway.
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["ENV"] = "development" if settings.IS_DEBUG else "production"
     app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # 100 MB
     app.config["MAX_FORM_MEMORY_SIZE"] = 100 * 1024 * 1024
+    app.config["RATELIMIT_STORAGE_URI"] = (
+        f"redis://{settings.CARTOGRAM_REDIS_HOST}:{settings.CARTOGRAM_REDIS_PORT}"
+    )
 
-    if settings.USE_DATABASE:
+    if config:
+        app.config.update(config)
+    if app.config["SQLALCHEMY_DATABASE_URI"]:
         db.init_app(app)
         Migrate(app, db)
 
@@ -41,11 +45,13 @@ def create_app():
     except FileNotFoundError:
         pass
 
+    from routes import limiter
     from routes.api_routes import api_bp
     from routes.cartogram_routes import cartogram_bp
     from routes.main_routes import main_bp
     from routes.maintenance_routes import maintenance_bp
 
+    limiter.init_app(app)
     app.register_blueprint(main_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(cartogram_bp)

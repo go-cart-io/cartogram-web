@@ -1,3 +1,12 @@
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    public readonly causeCode: string
+  ) {
+    super(message)
+  }
+}
+
 /**
  * HTTP contains some helper methods for making AJAX requests
  */
@@ -78,38 +87,37 @@ export default class HTTP {
       const xhttp = new XMLHttpRequest()
 
       xhttp.onreadystatechange = function () {
-        if (this.readyState == 4) {
+        if (this.readyState == 4 && this.status !== 0) {
+          const stage = this.getResponseHeader('X-Generation-Stage') || 'request'
           if (this.status == 200) {
             try {
               resolve(JSON.parse(this.responseText))
             } catch (e) {
               console.log(e)
               console.log(this.responseText)
-              reject(Error('Unable to parse output.'))
+              reject(new RequestError('Unable to parse output.', 'request'))
             }
           } else if (this.status == 429) {
-            reject(Error('Too many requests within specify time. Please try again later.'))
+            reject(new RequestError('Too many requests. Please try again later.', 'rate_limit'))
           } else {
             try {
               const response = JSON.parse(this.responseText)
               const errorText = response.error
                 ? response.error
                 : 'Unable to fetch data from the server.'
-              reject(Error(errorText))
+              reject(new RequestError(errorText, stage))
             } catch (e) {
               console.error(e)
               console.log(this.responseText)
               const errorText = this.responseText.replace(/<\/?[^>]+(>|$)/g, '')
-              reject(Error(errorText))
+              reject(new RequestError(errorText, stage))
             }
           }
         }
       }
 
-      xhttp.ontimeout = function (e) {
-        console.log(e)
-        reject(Error('The request has timed out.'))
-      }
+      xhttp.onerror = xhttp.onabort = () => reject(new RequestError('Request failed.', 'network'))
+      xhttp.ontimeout = () => reject(new RequestError('The request has timed out.', 'timeout'))
 
       xhttp.open('POST', url, true)
       xhttp.timeout = timeout

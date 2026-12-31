@@ -116,17 +116,22 @@ class CartoStorage:
             handler (str): Handler type ('custom' or predefined handler name)
 
         Raises:
-            CartoError: If temporary files don't exist
+            CartoError: If temporary files are missing or the destination is in use
         """
         if not os.path.exists(self.tmp_path):
             raise CartoError("Files not found.", suggest_refresh=True)
+
+        # A previous map can still have files even when its row is missing.
+        # shutil.move would nest the new map inside that directory.
+        user_path = file_utils.get_safepath("static/userdata", self.string_key)
+        if os.path.lexists(user_path):
+            raise CartoError("Map folder already exists.", suggest_refresh=True)
 
         # Remove Input.json for non-custom handlers since they use cartdata
         if handler != "custom":
             os.remove(self.get_safe_tmp_file_path("Input.json"))
 
         # Move temporary directory to permanent user data location
-        user_path = file_utils.get_safepath("static/userdata", self.string_key)
         shutil.move(self.tmp_path, user_path)
 
         return

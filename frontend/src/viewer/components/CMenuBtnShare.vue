@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import * as util from '../lib/util'
 
 import { useCartogramStore } from '../stores/cartogram'
@@ -39,9 +39,23 @@ const embedHTML = computed(() => {
   )
 })
 
-function access() {
-  const http = new XMLHttpRequest()
-  http.open('GET', baseURL.value)
+const accessFailed = ref(false)
+
+async function access() {
+  const mapDBKey = CARTOGRAM_CONFIG.mapDBKey
+  if (!mapDBKey) return
+  accessFailed.value = false
+  try {
+    const response = await fetch('/api/v1/cartogram/share', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mapDBKey }),
+      keepalive: true
+    })
+    accessFailed.value = !response.ok
+  } catch {
+    accessFailed.value = true
+  }
 }
 </script>
 
@@ -80,12 +94,13 @@ function access() {
         </div>
         <div class="modal-body">
           <div>
-            <div>
+            <div v-if="CARTOGRAM_CONFIG.mapDBKey">
+              <p v-if="accessFailed" class="alert alert-danger" role="alert">
+                We could not extend storage. Try Share again or open the link to keep this map.
+              </p>
               <p class="bg-warning-subtle p-1 rounded">
-                <span class="badge text-bg-warning">Important</span> The share link/embed will be
-                pruned from our server if there is no access for one year. We strongly advise you to
-                back up your original data in a safe place so you can regenerate the cartogram if
-                needed.
+                We keep your map for about a year from the last time someone clicks Share,
+                opens its link, or loads its embed. Keep a backup of your data.
               </p>
             </div>
             <h3 class="text-center">Share now</h3>
