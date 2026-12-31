@@ -1,7 +1,21 @@
 describe('Make cartogram', () => {
+  function generateAndOpenPreview() {
+    cy.intercept('POST', '/api/v1/cartogram').as('generate')
+    cy.get('#generateBtn').click()
+    cy.wait('@generate', { responseTimeout: 180000 }).then(({ response }) => {
+      expect(response?.statusCode).to.equal(200)
+      const { warnings, mapDBKey } = response!.body
+      expect(mapDBKey).to.be.a('string').and.not.be.empty
+      // Only a warning requires opening the preview manually.
+      if (warnings?.length) cy.get('#view-result-btn').click()
+      cy.location('pathname', { timeout: 20000 }).should('eq', `/view/key/${mapDBKey}/preview`)
+    })
+  }
+
   beforeEach(() => {
+    cy.setCookie('tracking', 'do_not_track', { domain: 'localhost' })
     cy.visit('http://localhost:5005/create')
-    cy.get('.consent-buttons > .btn-primary').click()
+    cy.get('#cookie-consent, iframe[title="Analytics"]').should('not.exist')
   })
 
   it('can create a cartogram from a predefined map', () => {
@@ -12,26 +26,7 @@ describe('Make cartogram', () => {
     cy.get('#colorDropdownList').contains('a', 'accent').click()
     cy.get('#dtable-vis-7', { timeout: 10000 }).select('contiguous')
 
-    cy.get('#generateBtn').click()
-
-    // Function that checks either the button appears or we are redirected
-    const waitForResultOrRedirect = () => {
-      cy.log('Waiting for result or redirect...')
-
-      cy.get('body').then(($body) => {
-        if ($body.find('#view-result-btn').length > 0) {
-          cy.get('#view-result-btn').click()
-        } else {
-          // Retry after a short wait (polling every 5s)
-          cy.wait(5000).then(waitForResultOrRedirect)
-        }
-      })
-    }
-
-    // Start polling (for up to 3 minutes)
-    cy.wrap(null).then({ timeout: 180000 }, waitForResultOrRedirect)
-
-    cy.location('pathname', { timeout: 20000 }).should('match', /\/view\/key\/[^/]+\/preview$/)
+    generateAndOpenPreview()
   })
 
   it('can create multiple cartograms from a geojson file', () => {
@@ -48,7 +43,6 @@ describe('Make cartogram', () => {
 
     cy.get('#dtable-vis-7', { timeout: 10000 }).select('contiguous')
     cy.get('#dtable-vis-8', { timeout: 10000 }).select('contiguous')
-    cy.get('#generateBtn').click()
-    cy.location('pathname', { timeout: 20000 }).should('match', /\/view\/key\/[^/]+\/preview$/)
+    generateAndOpenPreview()
   })
 })
