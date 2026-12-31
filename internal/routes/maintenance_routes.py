@@ -14,7 +14,8 @@ maintenance_bp = Blueprint("maintenance", __name__)
 
 @maintenance_bp.route("/cleanup", methods=["GET"])
 def cleanup():
-    # Delete records in the database and files that the accessed date is older than 1 year
+    # Keep cleaning temporary files even if removing an expired map fails.
+    map_cleanup_failed = False
     num_records = 0
     year_ago = datetime.datetime.now(datetime.UTC) - RETENTION
     if settings.USE_DATABASE:
@@ -40,9 +41,9 @@ def cleanup():
 
         except Exception:
             db.session.rollback()
-            return "Cartogram cleanup failed", 500
+            map_cleanup_failed = True
 
-    # Delete files in folder tmp that the created date is older than 1 days
+    # Remove temporary files and folders last modified more than a day ago.
     num_files = 0
     num_folders = 0
     tmp_folder_list = os.listdir(file_utils.get_safepath("tmp"))
@@ -65,6 +66,8 @@ def cleanup():
         except Exception as e:
             print(e)
 
+    if map_cleanup_failed:
+        return "Cartogram cleanup failed", 500
     return f"Removed records older than {year_ago.strftime('%d %B %Y - %H:%M:%S')} ({num_records} records). Removed {num_files} files and {num_folders} folders that are older than 1 day."
 
 

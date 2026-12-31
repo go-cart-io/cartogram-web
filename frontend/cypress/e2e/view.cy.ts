@@ -1,7 +1,8 @@
 describe('View cartogram', () => {
   beforeEach(() => {
+    cy.setCookie('tracking', 'do_not_track', { domain: 'localhost' })
     cy.visit('http://localhost:5005/view')
-    cy.get('.consent-buttons > .btn-primary').click()
+    cy.get('#cookie-consent, iframe[title="Analytics"]').should('not.exist')
   })
 
   it('can switch to a specific map', () => {

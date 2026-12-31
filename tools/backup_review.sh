@@ -1,6 +1,6 @@
 #!/bin/sh
 # Read-only hints for a cartogram deployment. Paste into the Droplet console.
-# Never print raw commands, filenames, container details or destinations.
+# Never print raw commands, filenames, container details, or destinations.
 python3 -B - <<'BACKUP_REVIEW'
 import os
 import re
@@ -118,6 +118,6 @@ mode = output("docker", "compose", "exec", "-T", "postgres", "psql",
               "-X", "-w", "-At", "-U", "cartogram", "-d", "cartogram",
               "-c", "SHOW archive_mode")
 print("PostgreSQL WAL archiving", mode if mode in ("on", "off", "always") else "unavailable")
-print("Root's private cron, other accounts and external services are outside this check.")
+print("Root's private cron, other accounts, and external services are outside this check.")
 print("Backup review complete")
 BACKUP_REVIEW

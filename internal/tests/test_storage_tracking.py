@@ -1,4 +1,6 @@
+import os
 import re
+import shutil
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -131,6 +133,28 @@ def test_preview_share_view_and_embed(local, monkeypatch, tmp_path):
         assert (tmp_path / "static/userdata" / key).exists()
 
 
+def test_map_cleanup_failure_still_clears_old_tmp_files(local, tmp_path, monkeypatch):
+    app, client = local
+    add(app, "expired", timedelta(days=400), preview=False)
+    folder = tmp_path / "static/userdata/expired"
+    folder.mkdir(parents=True)
+    old = tmp_path / "tmp/old.csv"
+    recent = tmp_path / "tmp/recent.csv"
+    old.touch()
+    recent.touch()
+    os.utime(old, (0, 0))
+
+    def deny_removal(path):
+        assert path == str(folder)
+        raise PermissionError
+
+    monkeypatch.setattr(shutil, "rmtree", deny_removal)
+    assert client.get("/cleanup").status_code == 500
+    assert accessed(app, "expired") and folder.exists()
+    assert not old.exists()
+    assert recent.exists()
+
+
 def test_consent_gate_and_sanitized_page(local, monkeypatch):
     app, client = local
     url = "/analytics/shared"
@@ -249,6 +273,30 @@ def test_public_app_has_no_study(local, preference):
     )
     assert check.json == {}
     assert "study" not in app.extensions
+
+
+def test_analytics_frames_do_not_share_a_quota_across_pages(monkeypatch):
+    monkeypatch.setattr(settings, "CARTOGRAM_GA_TRACKING_ID", "G-TEST123456")
+    monkeypatch.setattr(settings, "CARTOGRAM_RATE_LIMIT", "1 per hour")
+    app = create_app(
+        dict(
+            TESTING=True,
+            SQLALCHEMY_DATABASE_URI="sqlite://",
+            RATELIMIT_ENABLED=True,
+            RATELIMIT_STORAGE_URI="memory://",
+        )
+    )
+    client = app.test_client()
+    client.set_cookie("tracking", "track")
+    for i in range(101):
+        page = "home" if i % 2 else "create"
+        assert client.get(f"/analytics/{page}").status_code == 200
+
+    # The generation limit and the server-side consent check still apply.
+    assert client.post("/api/v1/cartogram", json={}).status_code == 400
+    assert client.post("/api/v1/cartogram", json={}).status_code == 429
+    assert client.post("/api/v1/consent", data={"consent": "no"}).status_code == 200
+    assert client.get("/analytics/home").status_code == 404
 
 
 def test_rate_limit_preserves_response_code(local, monkeypatch):

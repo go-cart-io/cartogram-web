@@ -1,70 +1,97 @@
-# cartogram-web: Web-based Cartogram Generator [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
+# Create cartograms with go-cart.io
 
-cartogram-web is a web-based tool designed to simplify the creation of contiguous cartograms. It provides a user-friendly, browser-based interface that makes cartogram creation accessible to a wider audience. You can use the tool online at https://go-cart.io.
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
-This repository contains the source code behind the go-cart.io website. Users can input data through a streamlined interface, while a remote server performs fast flow-based cartogram calculations using a binary from [mgastner/cartogram-cpp](https://github.com/mgastner/cartogram-cpp).
+Use [go-cart.io](https://go-cart.io) to create a contiguous cartogram in your browser. The area of each region represents a value you supply, such as population. Neighboring regions keep their shared borders.
 
-We recommend using [go-cart.io](https://go-cart.io) for cartogram generation. However, if you want to run the tool locally, we suggest using [go-cart-io/carotgram-docker](https://github.com/go-cart-io/cartogram-docker).
+The `cartogram-web` repository contains the website and its API. The server calculates cartograms with the [cartogram-cpp](https://github.com/mgastner/cartogram-cpp) executable. To run the application locally with Docker, follow the [cartogram-docker setup instructions](https://github.com/go-cart-io/cartogram-docker).
 
-## Repository overview
+## Map storage and analytics
 
-This repository consists of three main folders:
+With daily cleanup, an unshared preview usually remains available for 24–48 hours. Opening the preview again does not extend storage. Selecting **Share**, visiting a shared link, or loading an embedded map extends storage for about a year from the most recent action.
 
-- `internal`: Contains all pages of the site (e.g., home, cartogram, contact, etc.), written in Python.
-- `frontend`: Contains interactive features of the site, written using Vue.js.
-- `tools`: Contains utility tools that are not part of the site.
+A shared map needs both its PostgreSQL record and its files in `data/userdata`. Follow the [backup and recovery checklist](docs/analytics.md#check-backup-coverage) to verify that both can be restored together.
 
-## Updating the `cartogram` binary from [mgastner/cartogram-cpp](https://github.com/mgastner/cartogram-cpp)
+The site loads Google Analytics 4 (GA4) only with the visitor’s consent and a valid measurement ID. All map features work without analytics.
 
-To update the `cartogram` binary to:
+Before enabling analytics, [verify the GA4 settings](docs/analytics.md#configure-and-verify-ga4) and [check which Google Analytics destinations Nginx allows](docs/analytics.md#deploy-the-regional-analytics-policy). Updating the web image leaves the host’s Nginx configuration unchanged.
 
-- The latest available build on `cartogram-cpp`
+## Development
 
-  1. Run the following command:
+See the [Developer Guide](https://guides.go-cart.io/#/developers) for development setup and contribution guidelines.
 
-  ```shell script
-  bash tools/pull-executable.sh --latest
-  ```
+| Directory | Contents |
+| --- | --- |
+| [`frontend/`](frontend/) | Vue components for creating and viewing cartograms |
+| [`internal/`](internal/) | Flask application, API, page templates, and map storage |
+| [`tools/`](tools/) | Build, release, and maintenance scripts |
+| [`deploy/nginx/`](deploy/nginx/) | Nginx configuration for the analytics frame and browser security policy |
 
-- A specific release from `cartogram-cpp`
+### Update the cartogram executable
 
-  1. Update `/internal/executable/release-tag.txt` with the desired release tag.
-     - You may find the available releases [here](https://github.com/mgastner/cartogram-cpp/releases).
-  2. Run the following command:
+Run `bash tools/pull-executable.sh` from the repository root to download the Linux AMD64 and ARM64 binaries for the version in [`internal/executable/release-tag.txt`](internal/executable/release-tag.txt). The release workflow uses the same file.
 
-  ```shell script
-  bash tools/pull-executable.sh
-  ```
+- To select a specific [cartogram-cpp release](https://github.com/mgastner/cartogram-cpp/releases), edit the tag file before running the script.
+- To download the latest release and update the tag file automatically, run `bash tools/pull-executable.sh --latest`.
 
-## Deploying and reverting on go-cart.io
+## Releases and deployment
 
-This repository uses [semantic-release](https://semantic-release.gitbook.io/) to automate versioning. Each push to `main` with a [conventional commit](https://www.conventionalcommits.org/) (e.g., `fix:`, `feat:`) triggers a version bump, Docker image build, and optional deployment.
+**Merging a pull request into `main` does not publish an image or deploy code to go-cart.io.**
 
-The following workflows can be triggered from **Actions** in the GitHub UI, or from the CLI using the scripts below. These scripts use the [`gh` CLI](https://cli.github.com) under the hood and require authentication via `gh auth login`.
+Anyone with write access to `cartogram-web` can start the **Build, Publish, Release** workflow manually. See [`docker-publish.yml`](.github/workflows/docker-publish.yml) for the workflow definition.
 
-- **Build, publish, and deploy** a new release to go-cart.io:
+### How the version is chosen
 
-  ```shell script
-  bash tools/docker-publish.sh
-  ```
+The workflow runs [semantic-release](https://semantic-release.gitbook.io/semantic-release) to decide whether to create a release. The tool reads [commit messages](https://www.conventionalcommits.org/) since the previous release and selects the largest applicable version increase.
 
-- **Revert** go-cart.io to a previously released version:
+| Change | Release type | Example starting from `4.6.0` |
+| --- | --- | --- |
+| Bug fix (`fix:`) | Patch | `4.6.1` |
+| New feature (`feat:`) | Minor | `4.7.0` |
+| Breaking change marked with `BREAKING CHANGE:` | Major | `5.0.0` |
 
-  ```shell script
-  bash tools/revert-version.sh 4.4.0
-  ```
+The [release configuration](.releaserc) uses `main` for stable releases and `dev` for prereleases. When no commit warrants a release, the workflow skips image publication and deployment.
 
-Available versions correspond to [Docker Hub tags](https://hub.docker.com/r/gocartio/cartogram-web/tags) and [GitHub releases](https://github.com/go-cart-io/cartogram-web/releases).
+### Publish a release without deploying
 
-> **Note:** Reverting only changes which image is running on the server. It does not alter git history or tags. To release new changes, push conventional commits and run the build workflow as usual.
+In GitHub Actions, open [**Build, Publish, Release**](https://github.com/go-cart-io/cartogram-web/actions/workflows/docker-publish.yml) and select **Run workflow**. Choose `main`, leave **Update docker image on go-cart.io server** unchecked, and run the workflow.
 
-## Storage, analytics and synthetic testing
+To publish from the command line instead, sign in with `gh auth login` and run the equivalent [GitHub CLI command](https://cli.github.com/manual/gh_workflow_run) from the repository root.
 
-See the [map retention and GA4 checklist](docs/analytics.md) for deployment checks and reporting limits. The [local suitability study demo](tools/study/README.md) runs scripted interactions and produces a private CSV export with blinded assessment materials. Research recording is disabled in the public application.
+```sh
+gh workflow run docker-publish.yml --ref main -f update-server=false
+```
 
-## Contributing
+For a new version, the workflow creates a [GitHub release](https://github.com/go-cart-io/cartogram-web/releases) with release notes, then builds and publishes a Docker image for Linux AMD64 and ARM64. **Publishing from `main` also updates `gocartio/cartogram-web:latest`**, even with `update-server=false`. Check the [Docker Hub tags](https://hub.docker.com/r/gocartio/cartogram-web/tags) and record the version and image digest before deployment.
 
-We welcome and encourage contributions! For details on setting up a development environment and contribution guidelines, please visit our [Developer Guide](https://guides.go-cart.io/#/developers).
+### Deploy or roll back the web service
+
+> [!WARNING]
+> **Both deployment workflows can interrupt database access.** The [publish script](tools/docker-publish.sh) sets `update-server=true` to deploy a newly published image. The [revert script](tools/revert-version.sh) starts the [rollback workflow](.github/workflows/revert-version.yml).
+>
+> During deployment or rollback, the server step resets the `cartogram-docker` checkout to `origin/main`, discarding local changes to tracked files. The step then runs Docker Compose for the entire stack and prunes unused images. A change to the Compose file can cause Docker to recreate the PostgreSQL container even during a rollback. See [issue #67](https://github.com/go-cart-io/cartogram-web/issues/67).
+
+To update only the web service, start in the reviewed `cartogram-docker` checkout on the server.
+
+1. Record the current web image and configuration for rollback.
+2. Check that PostgreSQL and Redis are healthy and record their container IDs.
+3. Review database migrations because the [web container applies pending migrations at startup](tools/entrypoint.sh).
+
+Set the variable `VERSION` to the verified Docker image tag. For example, use `VERSION=4.6.0` for GitHub release `v4.6.0`.
+
+The commands below add the colon when setting `TAG` and [update only the web service](https://docs.docker.com/compose/how-tos/production/). In the example, Docker Compose uses `gocartio/cartogram-web:4.6.0`.
+
+```sh
+(
+  export TAG=":${VERSION:?Set VERSION to the verified Docker tag}"
+  docker compose -f docker-compose.yml pull web &&
+    docker compose -f docker-compose.yml up -d --no-deps web
+)
+```
+
+To roll back, first confirm that the previous image supports the current database schema. Restore the matching web configuration and repeat the web-only deployment with the previous version. Switching images does not undo database migrations or restore map files.
+
+After either operation, verify the running version, open a saved map, and confirm that PostgreSQL and Redis are healthy and still have the same container IDs.
 
 ## Funding
 

@@ -96,11 +96,11 @@ async function access() {
           <div>
             <div v-if="CARTOGRAM_CONFIG.mapDBKey">
               <p v-if="accessFailed" class="alert alert-danger" role="alert">
-                We couldn’t extend storage. Try Share again or open the link to keep this map.
+                We could not extend storage. Try Share again or open the link to keep this map.
               </p>
               <p class="bg-warning-subtle p-1 rounded">
                 We keep your map for about a year from the last time someone clicks Share,
-                opens its link or loads its embed. Keep a backup of your data.
+                opens its link, or loads its embed. Keep a backup of your data.
               </p>
             </div>
             <h3 class="text-center">Share now</h3>

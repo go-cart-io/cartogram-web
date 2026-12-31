@@ -17,7 +17,7 @@ ID = r"G-[A-Z0-9]{4,20}"
 
 
 def public_file(url):
-    # No browser profile, cookies, redirect following or script execution.
+    # No browser profile, cookies, redirect following, or script execution.
     result = subprocess.run(
         ["curl", "-q", "-fsS", "--max-time", "30", "--dump-header", "-", url],
         stdout=subprocess.PIPE,
@@ -67,7 +67,7 @@ TITLE = "ProbeTitle83"
 VALUE = "76192483"
 QUERY = "?by=ProbeVariable84"
 TAG_HOST = "www.googletagmanager.com"
-# One marker prefix for paths, file/column names, titles, referrer, errors and links.
+# One marker prefix for paths, file/column names, titles, referrer, errors, and links.
 FORBIDDEN = (
     "probe",
     VALUE,
@@ -156,7 +156,7 @@ class Capture:
                     field.startswith(("ep.file_name", "ep.link_", "ep.error"))
                     for field in event
                 ):
-                    self.issues.add("referrer, filename, link or error parameter")
+                    self.issues.add("referrer, filename, link, or error parameter")
                 self.events.append(event)
                 if self.baseline:
                     print(
@@ -471,7 +471,7 @@ def exercise(browser, snapshot, client):
         consent[k] == "denied" for k in ("ad_storage", "ad_user_data", "ad_personalization")
     )
 
-    # Test the normal save, a pending view and a deliberately stalled save.
+    # Test the normal save, a pending view, and a deliberately stalled save.
     for timing, delay in [("Settled", 6200), ("Quick", 650), ("Delayed save", 100)]:
         other = ctx.new_page()
         visit(other, "/")
@@ -524,7 +524,7 @@ def exercise(browser, snapshot, client):
         page.get_by_text("ProbeLinkLabel").click()
     popup.value.close()
     verify(
-        "Preview, downloads and outbound link", ["preview"], downloads=["csv", "json", "svg"]
+        "Preview, downloads, and outbound link", ["preview"], downloads=["csv", "json", "svg"]
     )
     visit(page, f"/view/key/{KEY}")
     verify("Shared link", ["shared"])

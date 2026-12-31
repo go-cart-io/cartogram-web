@@ -129,11 +129,12 @@
   window.addEventListener("storage", event => {
     if (event.key === optOutKey && event.newValue !== null) apply("do_not_track");
   });
-  window.addEventListener("pagehide", event => {
-    if (event.persisted) closeFrame();
-  });
   window.addEventListener("pageshow", event => {
-    if (event.persisted) apply(preference);
+    if (!event.persisted) return;
+    // Let the frame flush consented events on pagehide. On return, recheck
+    // the local opt-out and require fresh server consent before measuring.
+    closeFrame();
+    apply(preference);
   });
   apply(preference);
 })();

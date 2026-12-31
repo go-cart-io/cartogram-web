@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def start(tmp_path, **settings):
-    # Do not inherit a developer's database, secret files or Flask configuration.
+    # Do not inherit a developer's database, secret files, or Flask configuration.
     return subprocess.run(
         ["sh", ROOT / "tools/entrypoint.sh", "touch", tmp_path / "started"],
         cwd=ROOT / "internal",
