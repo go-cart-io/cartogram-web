@@ -66,6 +66,8 @@ Run the [GA4 review](../tools/ga4_review.py) from the repository root with the [
 
 Start with the [offline browser tests](../tools/test_tracking.py). A simulated tag tries to send queued events by beacon and fetch as its frame closes. The tests cover withdrawal during a failed save, a late acceptance response, browsers without local storage or BroadcastChannel, and a consented preview.
 
+A local server also checks that a queued download arrives when Chromium saves a page in its back/forward cache. On return, the page must replace the old analytics frame if consent still applies or leave the frame absent if the visitor withdrew consent.
+
 ```sh
 npm run build:js
 PYTHONPATH=internal python -m pytest -q tools/test_tracking.py

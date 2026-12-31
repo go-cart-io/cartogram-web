@@ -25,6 +25,9 @@ def create_app(config=None):
     app.config["ENV"] = "development" if settings.IS_DEBUG else "production"
     app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # 100 MB
     app.config["MAX_FORM_MEMORY_SIZE"] = 100 * 1024 * 1024
+    app.config["RATELIMIT_STORAGE_URI"] = (
+        f"redis://{settings.CARTOGRAM_REDIS_HOST}:{settings.CARTOGRAM_REDIS_PORT}"
+    )
 
     if config:
         app.config.update(config)
@@ -42,7 +45,8 @@ def create_app(config=None):
     except FileNotFoundError:
         pass
 
-    from routes.api_routes import api_bp, limiter
+    from routes import limiter
+    from routes.api_routes import api_bp
     from routes.cartogram_routes import cartogram_bp
     from routes.main_routes import main_bp
     from routes.maintenance_routes import maintenance_bp

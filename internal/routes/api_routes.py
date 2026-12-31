@@ -11,21 +11,12 @@ from carto.storage import CartoStorage
 from database import db
 from errors import CartoError
 from flask import Blueprint, Response, current_app, g, request
-from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
 from models import CartogramEntry
+from routes import limiter
 from utils import format_utils
 from views import custom_captcha, tracking
 
 api_bp = Blueprint("api", __name__)
-
-limiter = Limiter(
-    get_remote_address,
-    default_limits=["100 per hour"],
-    storage_uri="redis://{}:{}".format(
-        settings.CARTOGRAM_REDIS_HOST, settings.CARTOGRAM_REDIS_PORT
-    ),
-)
 
 
 @api_bp.after_request
