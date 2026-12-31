@@ -407,7 +407,7 @@ async function doGenerate() {
         <div class="p-2">
           <p class="bg-warning-subtle p-1 rounded">
             <span class="badge text-bg-warning">Important</span> We delete preview-only maps after
-            1–2 days. Clicking Share, opening a shared link or loading an embedded map keeps the map
+            1–2 days. Clicking Share, opening a shared link, or loading an embedded map keeps the map
             and its data for about a year from that action. Keep a backup of your original data.
           </p>
           <CStudyChoice v-if="study.days" v-bind:study="study" />

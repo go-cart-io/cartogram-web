@@ -7,7 +7,7 @@
 </head>
 <body>
 <script nonce="{{ nonce }}">
-  // Keep the tag away from the editor, outbound links and download paths.
+  // Keep the tag away from the editor, outbound links, and download paths.
   if (window.parent !== window && !location.hash && !document.referrer &&
       window.parent.Tracking?.canMeasure?.()) {
     const id = {{ tracking_id | tojson }};

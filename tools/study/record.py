@@ -126,7 +126,7 @@ def finish(store, action, failure=None, report=None):
 
 
 def clean_boundary(features, regions):
-    # No feature properties, file names, CRS metadata or other uploaded attributes.
+    # No feature properties, file names, CRS metadata, or other uploaded attributes.
     def coordinates(value, depth):
         if not isinstance(value, list):
             raise ValueError()
@@ -223,7 +223,7 @@ def install(app, store):
             )
             g.screening_report = {}
         except Exception:
-            # Malformed metadata, withdrawal or storage failure must never block map-making.
+            # Malformed metadata, withdrawal, or storage failure must never block map-making.
             app.logger.warning("Synthetic study input was not recorded")
 
     @app.after_request

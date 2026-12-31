@@ -16,7 +16,7 @@ PRIVATE = ROOT / ".scratch" / "study-demo"
 
 
 def serve(store):
-    # No production database, Google tag, public binding or debug console.
+    # No production database, Google tag, public binding, or debug console.
     sys.path.insert(0, str(ROOT / "internal"))
     os.environ["CARTOGRAM_DATABASE_URI"] = "sqlite:///" + str(PRIVATE / "maps.sqlite")
     os.environ["CARTOGRAM_GA_TRACKING_ID"] = ""

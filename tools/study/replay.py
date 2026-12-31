@@ -1,7 +1,7 @@
 """Offline Playwright demonstration with the built app and actual suitability model.
 
 Use the Flask test client for all site requests, serve bundled dependencies from
-node_modules and intercept analytics. No live service or external network needed.
+node_modules, and intercept analytics. No live service or external network needed.
 """
 
 import csv

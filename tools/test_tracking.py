@@ -1,4 +1,4 @@
-"""Offline browser tests. No real measurement ID, Google scripts or network required."""
+"""Offline browser tests. No real measurement ID, Google scripts, or network required."""
 
 import os
 

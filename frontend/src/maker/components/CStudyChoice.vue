@@ -11,7 +11,7 @@ const { code, busy, days, message, participate } = props.study
     <p>Use synthetic data only. Help us test how people respond to suitability warnings.</p>
     <p>
       If you join, the authors can review your selected data, regions, units, area and population
-      inputs, map settings, checks, answers and generation outcomes. We save custom shapes only for
+      inputs, map settings, checks, answers, and generation outcomes. We save custom shapes only for
       maps shown in a question. Test records expire after {{ days }} days.
     </p>
     <p>
